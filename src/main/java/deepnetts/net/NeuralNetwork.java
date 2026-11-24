@@ -102,7 +102,6 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
     private transient Arena arena; // native memory for cuda
     
     protected NeuralNetwork() {
-       // DeepNetts.checkLicense(); // if license is not valid this will throw exception
         layers = new ArrayList();
 
         // if multi threaded is on 
