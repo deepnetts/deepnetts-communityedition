@@ -8,22 +8,45 @@ import java.io.Serializable;
 
 
 /**
- * Rectified Linear Activation and its Derivative.
+ * The rectified linear unit (ReLU): {@code y = max(0, x)}. Its derivative
+ * is 1 for positive inputs and 0 otherwise.
  *
- * y = max(0, x) - | 1, x > 0 y' = < | 0, 0x<=0 -
+ * <p>ReLU is the default for hidden layers: it is fast, and unlike sigmoid
+ * and tanh, its derivative does not shrink for large inputs, so deep
+ * networks keep learning.
  *
- * @author Zoran Sevarac
+ * @see ActivationType#RELU
+ * @see LeakyRelu
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#rectified-linear-unit-relu">ReLU (glossary)</a>
+ * @since 4.0.0
  */
 public final class Relu implements ActivationFunction, Serializable {
 
+    /**
+     * Not used.
+     *
+     * @serial
+     */
     private float clipValue = 3f;// should be clipped in all methods below
     
+    /**
+     * Returns {@code max(0, x)}.
+     *
+     * @param x the input
+     * @return {@code x} if it is positive; 0 otherwise
+     */
     @Override
     public float getValue(final float x) {
         //Math.min(Math.max(0, x), clipValue);
         return Math.max(0, x);
     }
 
+    /**
+     * Returns 1 if {@code y} is positive, and 0 otherwise.
+     *
+     * @param y the output of this function
+     * @return the derivative: 1 or 0
+     */
     @Override
     public float getPrime(final float y) {
         return (y > 0 ? 1 : 0);
@@ -51,6 +74,18 @@ public final class Relu implements ActivationFunction, Serializable {
         }
     }
 
+    /**
+     * Applies this function, in place, to the elements of the given tensor from
+     * index {@code from}, inclusive, to index {@code to}, exclusive.
+     *
+     * @implNote If {@link deepnetts.core.DeepNetts#useVectorAPI()} returns
+     * {@code true}, this method does nothing, and neither does
+     * {@link #accept(Tensor)}.
+     *
+     * @param tensor the tensor to change
+     * @param from the index of the first element to change
+     * @param to the index after the last element to change
+     */
     @Override
     public void apply(Tensor tensor, int from, int to) {
 
