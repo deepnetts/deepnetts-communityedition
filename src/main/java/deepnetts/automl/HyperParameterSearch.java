@@ -22,8 +22,23 @@ import javax.visrec.ml.eval.Evaluator;
 
 
 /**
- * The core automl class that performs automated model building and evaluation with specified parameters.
- * 
+ * Trains and evaluates one network for every combination of the given
+ * hyperparameter values (grid search).
+ *
+ * <p>Set the data, an evaluator and a network factory, add the values to
+ * try with {@link #paramValue}, {@link #paramValues} or
+ * {@link #paramRange}, and call {@link #run()}. Each combination gets a
+ * new network from the factory, which is trained on the training set and
+ * evaluated on the test set. {@link #getResults()} then holds one
+ * {@link TrainingResult} per combination. See the package description for
+ * an example.
+ *
+ * @apiNote Pass a test set the networks were not trained on; otherwise
+ *          the results reward memorizing the data.
+ * @implNote Only grid search is done: {@link Range#strategy},
+ *           {@link Range#randomNum}, {@link #randomSeed} and
+ *           {@link SearchStrategy} have no effect.
+ * @since 4.0.0
  */
 public class HyperParameterSearch {
 
@@ -38,8 +53,21 @@ public class HyperParameterSearch {
     private Random randomGen;
 
     // instead of strategy allow extending: grid, random and custom
+    /**
+     * Name of the grid strategy: try every combination.
+     */
     public static final String GRID = "grid";
+    /**
+     * Name of the random strategy.
+     *
+     * @implNote Not used; the search is always a grid search.
+     */
     public static final String RANDOM = "random";
+    /**
+     * Name of the divide-and-conquer strategy.
+     *
+     * @implNote Not used; the search is always a grid search.
+     */
     public static final String DIVIDE_AND_CONQUER = "divide_and_conquer";
 
     private long randomSeed;
@@ -48,25 +76,53 @@ public class HyperParameterSearch {
     
     private static final Logger LOGGER = Logger.getLogger(DeepNetts.class.getName());
 
+    /**
+     * Creates an empty search.
+     */
     public HyperParameterSearch() {
 
     }
 
+    /**
+     * Sets the data each network is trained on.
+     *
+     * @param trainingSet the training set
+     * @return this search
+     */
     public HyperParameterSearch trainingSet(DataSet trainingSet) {
         this.trainingSet = trainingSet;
         return this;
     }
     
+    /**
+     * Sets the data each trained network is evaluated on.
+     *
+     * @param testSet the test set
+     * @return this search
+     */
     public HyperParameterSearch testSet(DataSet testSet) {
         this.testSet = testSet;
         return this;
     }    
     
+    /**
+     * Sets the evaluator that measures each trained network on the test set.
+     *
+     * @param evaluator the evaluator, for example a
+     *        {@link deepnetts.eval.ClassifierEvaluator}
+     * @return this search
+     */
     public HyperParameterSearch evaluator(Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> evaluator) {
         this.evaluator = evaluator;
         return this;
     }
     
+    /**
+     * Sets a listener that gets the training events of every network.
+     *
+     * @param trainingListener the listener, or {@code null} for none
+     * @return this search
+     */
     public HyperParameterSearch trainingListener(TrainingListener trainingListener) {
         this.trainingListener = trainingListener;
         return this;
@@ -155,18 +211,27 @@ public class HyperParameterSearch {
     }        
 
     /**
-     * Set searvh param with specific value.
-     * 
-     * @param <T>
-     * @param name
-     * @param value
-     * @return 
+     * Sets one fixed value for a hyperparameter.
+     *
+     * @param <T> the type of the value
+     * @param name the name, for example {@link Parameters#STOP_EPOCHS}
+     * @param value the value
+     * @return this search
      */
     public <T> HyperParameterSearch paramValue(String name, T value) {        
         params.add(name, value);
         return this;
     }    
     
+    /**
+     * Sets the values to try for a hyperparameter.
+     *
+     * @param <T> the type of the values
+     * @param name the name, for example {@link Parameters#OPTIMIZER}
+     * @param values the values; must not be empty, otherwise the result is
+     *        unspecified
+     * @return this search
+     */
     public <T> HyperParameterSearch paramValues(String name, List<T> values) {        
         params.add(name, values);
         return this;
@@ -175,6 +240,25 @@ public class HyperParameterSearch {
     
     // u sub clasama definisi kako ce da uzorkuje vrednosti iz opsega
     // todo - remove strategy param, and put it somewhere else in subclases of somethong, get rid of conditional logic
+    /**
+     * Sets the values to try for a hyperparameter as a range: min,
+     * min + step, min + 2 &times; step, ... up to max.
+     *
+     * <p>Example: {@code Range.of(4, 16, 4)} tries 4, 8, 12 and 16.
+     *
+     * @param <T> the type of the values
+     * @param name the name, for example {@link Parameters#LEARNING_RATE}
+     * @param range the range; min, max and step must all be {@code Integer}
+     *        or all {@code Float}, otherwise nothing is added
+     * @return this search
+     * @throws ArithmeticException if an integer step is 0
+     * @throws NegativeArraySizeException if max is less than min by more than
+     *         one step
+     * @implNote A float range can miss its max because of rounding:
+     *           {@code Range.of(0.1f, 0.7f, 0.2f)} gives 0.1, 0.3 and 0.5
+     *. A range without a step, or with mixed or
+     *           {@code double} values, is silently skipped.
+     */
     public <T> HyperParameterSearch paramRange(String name, Range<T> range) {        
           randomGen = new Random(randomSeed);// ne uvek...
         String searchStrategy = GRID;
@@ -210,24 +294,58 @@ public class HyperParameterSearch {
         return this;
     }
     
+    /**
+     * Returns the hyperparameters and the values to try.
+     *
+     * @return the parameters
+     */
     public Parameters getParameters() {
         return params;
     }
 
+    /**
+     * Returns the network of this search.
+     *
+     * @return {@code null}: the search does not keep a network
+     * @implNote Use {@link #getResults()} to find the best combination and
+     *           build that network again with the factory.
+     */
     public final NeuralNetwork getNetwork() {
         return network;
     }
 
+    /**
+     * Returns the training set.
+     *
+     * @return the training set, or {@code null} if not set
+     */
     public final DataSet<?> getTrainingSet() {
         return trainingSet;
     }
 
+    /**
+     * Returns the evaluator.
+     *
+     * @return the evaluator, or {@code null} if not set
+     */
     public final Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> getEvaluator() {
         return evaluator;
     }
     
     
 
+    /**
+     * Trains and evaluates one network for every combination.
+     *
+     * <p>The training set, test set, evaluator and network factory must be
+     * set; otherwise the result is unspecified. Results are added to
+     * {@link #getResults()}; nothing is returned.
+     *
+     * @implNote A parameter {@code "hiddenLayer_k"} with k greater than
+     *           {@link Parameters#HIDDEN_LAYERS} is left out, and a missing one
+     *           makes the layer width 0, which fails when the network is built
+     *. Results of an earlier run stay in the list.
+     */
     public void run() {      
         searchSpace = params.createSearchSpace();
         
@@ -267,20 +385,48 @@ public class HyperParameterSearch {
         //LOGGER.info(results); // a mogu i da ih ispisem pomocu loggera
     }
 
+    /**
+     * Returns the combinations of the last {@link #run()}.
+     *
+     * @return the combinations, or {@code null} before the first run
+     */
     public List<Parameters.ParameterCombination> getSearchSpace() {
         return searchSpace;
     }
 
+    /**
+     * Returns one result per trained combination, in training order.
+     *
+     * <p>Each result holds the combination's values
+     * ({@link TrainingResult#getProperties()}), the number of epochs, the
+     * final training loss and the test metrics.
+     *
+     * @return the live list of results
+     */
     public List<TrainingResult> getResults() {
         return results;
     }
     // dodaj getBestModel()  u odnosu na zadaru metriku
     
+    /**
+     * Sets the seed for random sampling of ranges.
+     *
+     * @param randomSeed the seed
+     * @return this search
+     * @implNote Has no effect, because ranges are not sampled randomly.
+     */
     public HyperParameterSearch randomSeed(long randomSeed) {
         this.randomSeed = randomSeed;
         return this;
     }
 
+    /**
+     * Sets the factory that builds a network for each combination.
+     *
+     * @param networkFactory the factory, usually a
+     *        {@link FeedForwardNetworkFactory}
+     * @return this search
+     */
     public HyperParameterSearch networkFactory(NetworkFactory<?> networkFactory) {
         this.networkFactory = networkFactory;    
         return this;
