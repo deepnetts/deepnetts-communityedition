@@ -9,16 +9,44 @@ import deepnetts.tensor.Tensor1D;
 import java.util.Collection;
 
 /**
- * Evaluates regressor neural network for specified data set.
- * Assumes only one output at the moment.
- * TODO: f statistic
- * https://www.statisticshowto.com/probability-and-statistics/f-statistic-value-test/
+ * Evaluates a regression network on a test set.
+ *
+ * <p>The metrics, for errors <i>e</i> = predicted - target:
+ * <ul>
+ *   <li><a href="https://www.deepnetts.com/cookbook/glossary/#mean-squared-error-mse">MSE</a>: the mean of
+ *       <i>e</i>&sup2;; <a href="https://www.deepnetts.com/cookbook/glossary/#root-mean-squared-error-rmse">RMSE</a>:
+ *       its square root, in the units of the target;
+ *   <li><a href="https://www.deepnetts.com/cookbook/glossary/#mean-absolute-error-mae">MAE</a>: the mean of
+ *       |<i>e</i>|;
+ *   <li>MAPE: the mean of |<i>e</i>| / max(0.1, |target|), as a fraction
+ *       (0.05 is 5%);
+ *   <li><a href="https://www.deepnetts.com/cookbook/glossary/#r-squared-r2">R squared</a>: 1 - SSE / SST, where SST
+ *       is the sum of squared differences between the targets and their
+ *       mean;
+ *   <li>the largest |<i>e</i>|.
+ * </ul>
+ *
+ * <pre>{@code
+ * RegressionMetrics m = (RegressionMetrics) new RegresionEvaluator()
+ *         .evaluate(net, testSet);
+ * }</pre>
+ *
+ * @apiNote Only the first output and the first target are used.
+ * @since 4.0.0
  */
 public class RegresionEvaluator implements Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> {
 
     private final float EPS = 0.1f; // 000001f; ako je target 0
     // radi samo za single output regresiju
     
+    /**
+     * Evaluates the network on the test set.
+     *
+     * @param neuralNet the network
+     * @param testSet the test set
+     * @return a {@link RegressionMetrics}; R squared is
+     *         {@code -Infinity} if all targets are equal
+     */
     @Override
     public EvaluationMetrics evaluate(NeuralNetwork neuralNet, DataSet<? extends MLDataItem> testSet) {
         RegressionMetrics result = new RegressionMetrics();
@@ -86,6 +114,15 @@ public class RegresionEvaluator implements Evaluator<NeuralNetwork, DataSet<? ex
         return mean / (float)testSet.size();
     }
     
+    /**
+     * Averages the MSE and R squared over several results, for example the
+     * folds of a cross-validation.
+     *
+     * @param metrics the results; each must be a {@link RegressionMetrics},
+     *        otherwise the result is unspecified
+     * @return the averages, under {@code MEAN_SQUARED_ERROR} and
+     *         {@code R_SQUARED}
+     */
     public static EvaluationMetrics macroAverage(Collection<EvaluationMetrics> metrics) { //  Collection<RegressionMetrics>  
         float mseSum = 0, rseSum = 0, r2Sum = 0, fstatSum = 0;
 

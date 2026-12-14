@@ -1,10 +1,23 @@
 package deepnetts.net.train;
 
 /**
- * This interface is implemented by trainable deep learning models,
- * in order to provide access to training algorithm.
+ * A model that has a trainer. Every {@link deepnetts.net.NeuralNetwork}
+ * is one.
+ *
+ * @param <T> the type of the trainer
+ * @since 4.0.0
  */
 public interface TrainerProvider<T extends Trainer> {
+        /**
+         * Returns the trainer of this model.
+         *
+         * @return the trainer
+         */
         public T getTrainer();
+        /**
+         * Sets the trainer of this model.
+         *
+         * @param trainer the trainer
+         */
         public void setTrainer(T trainer);
 }

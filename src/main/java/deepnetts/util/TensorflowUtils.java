@@ -14,9 +14,37 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 
+/**
+ * Imports trained weights exported from TensorFlow/Keras into a Deep
+ * Netts network with the same architecture.
+ *
+ * @since 4.0.0
+ */
 public class TensorflowUtils {
     
 
+    /**
+     * Sets the weights and biases of a network from a text file.
+     *
+     * <p>The file has one block per layer. Layer numbers start at 1 for the
+     * first layer after the input; a Keras input layer in the file is
+     * skipped. Weights are row-major in the Keras shape (inputs, neurons):
+     * <pre>{@code
+     * layer:1
+     * weights_shape:2, 3
+     * weights:
+     * 1,2,3,
+     * 4,5,6,
+     * biases:0.1,0.2,0.3
+     * }</pre>
+     *
+     * @param network the network; its architecture must match the file
+     * @param weightsFileName the file
+     * @throws IOException if the file can't be read
+     * @implNote Every weight value must end with a comma; without one the
+     *           method never returns. Shapes are not checked
+     *           against the layers.
+     */
     public static void importWeights(NeuralNetwork network, String weightsFileName) throws IOException {                        
         StringBuffer weightsValuesBuf = new StringBuffer();
         boolean readingWeightLines = false;

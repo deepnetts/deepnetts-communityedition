@@ -40,15 +40,24 @@ import java.util.Random;
 import javax.imageio.ImageIO;
 
 /**
- * Utility methods to work with images.
- * 
- * 
- * https://machinelearningmastery.com/best-practices-for-preparing-and-augmenting-image-data-for-convolutional-neural-networks/
- * random rescaling, horizontal flips, perturbations to brightness, contrast, and color, as well as random cropping.
- * 
- * https://mxnet.apache.org/versions/1.5.0/tutorials/python/types_of_data_augmentation.html
- * 
-
+ * Static helpers for {@link BufferedImage}s: loading, scaling,
+ * cropping, flipping and data augmentation.
+ *
+ * <p>{@link deepnetts.data.ImageSet} uses these when it loads images.
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#preprocessing">Preprocessing</a> example:
+ * <pre>{@code
+ * BufferedImage img = ImageIO.read(new File("cat.jpg"));
+ * BufferedImage square = ImageUtils.scaleBySmallerAndCrop(img, 64, 64);
+ * }</pre>
+ *
+ * <p>Unless noted, the input image is not changed and a new image is
+ * returned.
+ *
+ * @implNote {@link #flipHorizontal}, {@link #flipVertical},
+ *           {@link #grayscale} and
+ *           {@link #randomTintAndBrightness(BufferedImage)} only work on
+ *           square images.
+ * @since 4.0.0
  */
 public final class ImageUtils {
 
@@ -57,7 +66,8 @@ public final class ImageUtils {
     }    
 
     /**
-     * Generates image with randomly filled rectangle, centered on the given dimensions. 
+     * Generates image with randomly filled rectangle, centered on the given
+     * dimensions. 
      * 
      * @param width
      * @param height
@@ -93,13 +103,11 @@ public final class ImageUtils {
   
     
     /**
-     * Generates 4 translated variations of the given image: translates it for one third of an image width and height in each direction.
-     * Uses black color to fill background extra space.
-     * 
-     * TODO: add param for background color or pattern to use to fill the empty space.
-     * 
-     * @param img image to translate
-     * @return 
+     * Returns 4 copies of the image shifted by a third of its size: right,
+     * left, down and up. Uncovered areas are black.
+     *
+     * @param img the image
+     * @return the 4 shifted images
      */
     public static List<BufferedImage> translateImage(BufferedImage img) {
         List<BufferedImage> augImages = new ArrayList<>(); 
@@ -125,13 +133,13 @@ public final class ImageUtils {
     }    
             
     /**
-     * Scales specified image to given size and returns new image with specified width and height.
-     * Original image is not changed..
-     * 
-     * @param img image to sclae
-     * @param newWidth width of scaled image
-     * @param newHeight height of scaled image
-     * @return 
+     * Scales the image to the given size, ignoring its aspect ratio.
+     *
+     * @param img the image; its type must not be {@code TYPE_CUSTOM},
+     *        otherwise the result is unspecified
+     * @param newWidth the new width
+     * @param newHeight the new height
+     * @return the scaled image
      */
     public static BufferedImage scaleImage(BufferedImage img, int newWidth, int newHeight) {    
         Image scaledImg = img.getScaledInstance(newWidth, newHeight, Image.SCALE_FAST);        
@@ -142,16 +150,16 @@ public final class ImageUtils {
     }
     
     /**
-     * Scales input image to specified target width or height, centers and returns resulting image.
-     * Scaling factor is calculated using larger dimension (width or height).
-     * Keeps aspect ratio and image type, and bgColor parameter to fill background. 
-     * 
-     * @param img image to scale
-     * @param targetWidth witdth to scale to
-     * @param targetHeight height to scale to
-     * @param padding minimalno rastojanje od ivica slike koja se smanjuje i centrira
-     * @param bgColor, umesto bgColor bolje da bude neki pattern koji popinjava tipa random pixels
-     * @return scaled and centered image
+     * Scales the image to fit inside the target size minus the padding,
+     * keeping its aspect ratio, and centers it.
+     *
+     * @param img the image
+     * @param targetWidth the result width
+     * @param targetHeight the result height
+     * @param padding the smallest space between the image and the edges
+     * @param bgColor the color of the empty space
+     * @return the new image
+     * @implNote {@code bgColor} is ignored: the empty space is always white.
      */
     public static BufferedImage scaleAndCenter(BufferedImage img, int targetWidth, int targetHeight, int padding, Color bgColor) {
         final int imgWidth = img.getWidth();
@@ -190,14 +198,16 @@ public final class ImageUtils {
     }
 
     /**
-     * Scales input image to specified target width or height, crops and returns resulting image.
-     * Scaling factor is calculated using smaller dimension (width or height).
-     * Keeps aspect ratio and image type, and bgColor parameter to fill background. 
-     * 
-     * @param img image to scale
-     * @param targetWidth target image width
-     * @param targetHeight target image height
-     * @return scaled and cropped image
+     * Scales the image so its shorter side fits the target, keeping the
+     * aspect ratio, then cuts the target size out of the center.
+     *
+     * @param img the image
+     * @param targetWidth the result width
+     * @param targetHeight the result height
+     * @return the new image
+     * @throws java.awt.image.RasterFormatException if the target's aspect
+     *         ratio is narrower than the image's, for example a tall target
+     *         for a square image
      */
     public static BufferedImage scaleBySmallerAndCrop(BufferedImage img, int targetWidth, int targetHeight) {
 
@@ -235,6 +245,15 @@ public final class ImageUtils {
         return resultImage;
     }
     
+    /**
+     * Scales the image, keeping its aspect ratio, so that the side matching
+     * the target's shorter side gets that length.
+     *
+     * @param img the image
+     * @param targetWidth the target width
+     * @param targetHeight the target height
+     * @return the scaled image
+     */
     public static BufferedImage scaleBySmallerTarget(BufferedImage img, int targetWidth, int targetHeight) {
 
         int imgWidth = img.getWidth();
@@ -259,6 +278,13 @@ public final class ImageUtils {
         return scaledBuffImg;
     }    
     
+    /**
+     * Returns the image mirrored left to right.
+     *
+     * @param img the image; must be square, otherwise the result is
+     *        unspecified
+     * @return the mirrored image
+     */
     public static BufferedImage flipHorizontal(BufferedImage img) {
         BufferedImage resultImg = new BufferedImage(img.getWidth(), img.getWidth(), img.getType());
         final int width = img.getWidth(), height = img.getHeight();
@@ -271,6 +297,13 @@ public final class ImageUtils {
         return resultImg;
     }
 
+    /**
+     * Returns the image mirrored top to bottom.
+     *
+     * @param img the image; must be square, otherwise the result is
+     *        unspecified
+     * @return the mirrored image
+     */
     public static BufferedImage flipVertical(BufferedImage img) {
         BufferedImage flippedImage = new BufferedImage(img.getWidth(), img.getWidth(), img.getType());
         final int width = img.getWidth(), height = img.getHeight();
@@ -284,11 +317,11 @@ public final class ImageUtils {
     }    
     
     /**
-     * Loads all images from the specified directory, and returns them as a list.
-     * 
-     * @param dir
-     * @return list of images as BufferedImage instances
-     * @throws IOException 
+     * Loads every file in a folder as an image, skipping subfolders.
+     *
+     * @param dir the folder
+     * @return the images; {@code null} for a file that isn't an image
+     * @throws IOException if a file can't be read
      */
     public static List<BufferedImage> loadImagesFromDirectory(File dir) throws IOException {
         List<BufferedImage> imageList = new ArrayList<>();
@@ -303,13 +336,12 @@ public final class ImageUtils {
     
     
     /**
-     * Loads JPG, JPEG or PNG images from specified directory and returns them as a map 
-     * with File object as a key and BufferedImage object as a value.
-     * Skips all subdirectories.
-     *  
-     * @param dir directory to load
-     * @return map of files and images.
-     * @throws IOException 
+     * Loads the JPG, JPEG and PNG images of a folder, skipping subfolders.
+     *
+     * @param dir the folder
+     * @return each image by its file
+     * @throws IllegalArgumentException if {@code dir} is not a folder
+     * @throws IOException if a file can't be read
      */
     public static HashMap<File, BufferedImage> loadFileImageMapFromDirectory(File dir) throws IOException {
         if (!dir.isDirectory()) throw new IllegalArgumentException("Parameter dir must be a directory: "+dir.toString());
@@ -328,10 +360,11 @@ public final class ImageUtils {
     }    
     
     /**
-     * Returns the extension of the given image file.
-     * 
-     * @param file
-     * @return 
+     * Returns the extension of a file name, without the dot.
+     *
+     * @param file the file
+     * @return the extension, for example {@code "png"}; the whole name if
+     *         it has no dot
      */
     public static String getImageType(final File file) {
             final String fileName = file.getName();
@@ -339,11 +372,12 @@ public final class ImageUtils {
     }
     
     /**
-     * Returns grayscale version of the given image.
-     * Original image is not changed.
-     * 
-     * @param img
-     * @return 
+     * Returns a gray version of the image: each pixel becomes the plain
+     * average of red, green and blue.
+     *
+     * @param img the image; must be square, otherwise the result is
+     *        unspecified
+     * @return the gray image, of the same type
      */
     public static BufferedImage grayscale(BufferedImage img) {
         BufferedImage resultImage = new BufferedImage(img.getWidth(), img.getWidth(), img.getType());
@@ -365,11 +399,15 @@ public final class ImageUtils {
     
     // hardcoded for lego replace with DataSetUtils
     /**
-     * 
-     * @param imageMap
-     * @param imageFile
-     * @param useAbsPath
-     * @throws IOException 
+     * Writes an index file with one line per image file.
+     *
+     * @param imageMap the images by file
+     * @param imageFile the index file to write
+     * @param useAbsPath {@code true} to write the path, {@code false} for the
+     *        file name only
+     * @throws IOException if the file can't be written
+     * @implNote Every line gets the label {@code legoman}, so the index is
+     *           only usable after editing.
      */
     public static void createIndexFile(HashMap<File, BufferedImage> imageMap, String imageFile, boolean useAbsPath) throws IOException {
         // dodaj regex pomocu koga ce da ih ubacuje uklas?
@@ -395,13 +433,15 @@ public final class ImageUtils {
     
     
     /**
-     *  Returns an array of images created by translating specified input image 
-     *  by specified number of count with specified step size.
-     * 
-     * @param img image to translate
-     * @param stepCount number of 
-     * @param stepSize 
-     * @return 
+     * Returns copies of the image shifted right, left, down and up by
+     * 0, 1, ..., {@code stepCount - 1} steps. Uncovered areas are white.
+     *
+     * @param img the image
+     * @param stepCount the number of shift sizes
+     * @param stepSize the size of one step, in pixels
+     * @return {@code 4 * stepCount} images
+     * @implNote Not random, despite the name, and the first 4 images are not
+     *           shifted at all.
      */
     public static BufferedImage[] randomTranslateImage(BufferedImage img, int stepCount, int stepSize) {
         // u krug za dati radijus
@@ -431,14 +471,17 @@ public final class ImageUtils {
     
 
     /**
-     * Crops specified number of random sub-images with specified dimensions.
-     * 
-     * @param img image to crop
-     * @param cropWidth width of the cropped image
-     * @param cropHeight height of the cropped image
-     * @param cropNum number of images to crop
-     * @param random random number generator used to generate random positions
-     * @return list of randomly cropped images
+     * Returns {@code cropNum} crops of the given size at random positions.
+     *
+     * @param img the image
+     * @param cropWidth the crop width
+     * @param cropHeight the crop height
+     * @param cropNum the number of crops
+     * @param random the random generator
+     * @return the crops; they share pixels with {@code img}
+     * @throws RuntimeException if the crop is larger than the image
+     * @implNote When the image is at most 5 pixels larger than the crop, all
+     *           crops are taken at the top-left corner.
      */
     public static List<BufferedImage> randomCrop(BufferedImage img, int cropWidth, int cropHeight, int cropNum, Random random) {
         List<BufferedImage> croppedImages = new ArrayList<>(cropNum);
@@ -467,12 +510,15 @@ public final class ImageUtils {
     
     
     /**
-     * Returns five crops of a given image: four from each corner and one at center
-     * 
-     * @param img image to crop
-     * @param cropWidth width of the cropped area
-     * @param cropHeight height of the cropped area
-     * @return five crops from the corners and center of the image
+     * Returns 5 crops of the given size: the four corners, then the center.
+     *
+     * @param img the image; must be larger than the crop
+     * @param cropWidth the crop width
+     * @param cropHeight the crop height
+     * @return the 5 crops; they share pixels with {@code img}
+     * @throws RuntimeException if the crop is larger than the image
+     * @implNote The right and bottom crops stop one pixel short of the edge,
+     *           and a crop of the full image size fails.
      */
     public static List<BufferedImage> cropAtCornersAndCenter(BufferedImage img, int cropWidth, int cropHeight) {
         List<BufferedImage> croppedImages = new ArrayList<>(5);
@@ -515,13 +561,15 @@ public final class ImageUtils {
     
     
     /**
-     * Randomly crop image with specified width and height.
-     * Returns cropped image, while original image is unchanged.
-     * 
-     * @param img
-     * @param cropWidth
-     * @param cropHeight
-     * @return cropped image
+     * Returns one crop of the given size at a random position, using the
+     * library's shared {@link RandomGenerator}.
+     *
+     * @param img the image; must be larger than the crop in both directions
+     * @param cropWidth the crop width
+     * @param cropHeight the crop height
+     * @return the crop; it shares pixels with {@code img}
+     * @throws IllegalArgumentException if the crop is as wide or as high as
+     *         the image
      */
     public static BufferedImage randomCrop(BufferedImage img, int cropWidth, int cropHeight) {      
         // ovo treba  samo ako je slika veca od zadatih crop dimenzija ako nije onda je uzmi celu
@@ -540,14 +588,17 @@ public final class ImageUtils {
     
     //
     /**
-     * Still not working as it should
-     * @param img input image
-     * @param maxTint maximum tint value
-     * @param maxBrightness maximum brightness value
-     * @param num number of variations
-     * @param random random generator
-     * @return list of augmented images
-     * @see <a href="https://en.wikipedia.org/wiki/Normalization_(image_processing)">Image Normalization</a>
+     * Experimental: meant to return brighter variations of the image.
+     *
+     * @param img the image; changed in place
+     * @param maxTint not used
+     * @param maxBrightness the largest amount to add; must be positive
+     * @param num the number of variations
+     * @param random the random generator
+     * @return copies of the image after each change
+     * @implNote Does not work: it adds the amount to the packed pixel value,
+     *           which changes only the blue part and spills into green, and
+     *           it changes the input image.
      */
     public static List<BufferedImage> randomTintAndBrightness(BufferedImage img, float maxTint, int maxBrightness, int num, Random random) {
         // hinton mnozi sopstene vektore i dodaje ih na asliku ima objasnjeno i umagenet radu
@@ -575,6 +626,17 @@ public final class ImageUtils {
     
     //TODO: razvlacenje kontrasta, thresholding, edge detection filters
     
+    /**
+     * Returns a variation of the image with red, green and blue multiplied
+     * by one random factor from 0.5 to 1.25.
+     *
+     * @param img the image; must be square, otherwise the result is
+     *        unspecified
+     * @return the new image
+     * @implNote Uses its own unseeded random generator, so results don't
+     *           repeat; for images with alpha it also makes them 20% more
+     *           transparent.
+     */
     public static BufferedImage randomTintAndBrightness(BufferedImage img) {
         Random random = new Random();
         BufferedImage resultImage = new BufferedImage(img.getWidth(), img.getWidth(), img.getType());
@@ -614,13 +676,14 @@ public final class ImageUtils {
     }    
     
     /**
-     * Writes list of images to specified file path.
-     * 
-     * @param images images to write
-     * @param targetPath path to write to
-     * @param fileNamePrefix prefix of image file name to use (eg. for prefix pattern "someImage" it will create file someImage_1.jpg )
-     * @param fileType type of file/images to write
-     * @throws IOException 
+     * Saves images as {@code prefix_1.type}, {@code prefix_2.type}, ...
+     * in a folder.
+     *
+     * @param images the images
+     * @param targetPath the folder; must exist
+     * @param fileNamePrefix the start of each file name
+     * @param fileType the format, for example {@code "png"}
+     * @throws IOException if a file can't be written
      */
     public static void writeImages(List<BufferedImage> images, String targetPath, String fileNamePrefix, String fileType) throws IOException {
         int i=0;
@@ -632,15 +695,14 @@ public final class ImageUtils {
     
     
     /**
-     * Generates a specified number of randomly full colored images of a specified size.
-     * Images are saved at specified destination path named using negative_x.jpg name pattern
-     * 
-     * @param width image width
-     * @param height image height
-     * @param numberOfImages number of images to generate
-     * @param destPath destination path to save images
-     * 
-     * @throws IOException 
+     * Saves images that are each filled with one random color, as
+     * {@code negative_n.jpg}.
+     *
+     * @param width the image width
+     * @param height the image height
+     * @param numberOfImages the number of images
+     * @param destPath the folder; must exist
+     * @throws IOException if a file can't be written
      */
     public static void generateRandomColoredImages(int width, int height, int numberOfImages, String destPath) throws IOException{
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -661,6 +723,16 @@ public final class ImageUtils {
         }        
     }
     
+    /**
+     * Saves images with a random background color and 10 random colored
+     * rectangles, as {@code negative_n.jpg}.
+     *
+     * @param width the image width; at least 2
+     * @param height the image height; at least 2
+     * @param numberOfImages the number of images
+     * @param destPath the folder; must exist
+     * @throws IOException if a file can't be written
+     */
     public static void generateRandomFilledRectImages(int width, int height, int numberOfImages, String destPath) throws IOException{
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         
@@ -697,6 +769,16 @@ public final class ImageUtils {
         }        
     }    
     
+    /**
+     * Saves images where every pixel has a random color, as
+     * {@code noisy_n.jpg}.
+     *
+     * @param width the image width
+     * @param height the image height
+     * @param numberOfImages the number of images
+     * @param destPath the folder; must exist
+     * @throws IOException if a file can't be written
+     */
     public static void generateNoisyImage(int width, int height, int numberOfImages, String destPath) throws IOException {
         //create buffered image object img
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);

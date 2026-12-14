@@ -22,23 +22,39 @@ import deepnetts.tensor.Tensor4D;
 import deepnetts.tensor.TensorBase;
 
 /**
- * Feed forward neural network architecture, also known as Multi Layer Perceptron.
- * It consists of a sequence of neural network layers {@link deepnetts.net.layers} trained by Back-propagation {@link BackpropagationTrainer} algorithm.
- * As a minimum network must have input {@link deepnetts.net.layers.InputLayer} and output layer {@link deepnetts.net.layers.OutputLayer}.
- * For non-trivial problems it will also need several hidden fully connected layers {@link deepnetts.net.layers.FullyConnectedLayer}.
- * The easiest and recommended way to create an instance of a neural network is by using {@link deepnetts.net.FeedForwardNetwork.Builder}
- * This type of network can be used for both classification and regression tasks depending how it is configured.
- * 
- * <p>For a quick explanation about essential principles behind feed forward neural networks see the tutorial
- * <a href="https://www.deepnetts.com/blog/from-basic-machine-learning-to-deep-learning-in-5-minutes.html">From Basic Machine Learning to Deep Learning in 5 Minutes</a></p>
- * 
- * <p>For a quick overview of machine learning basics required to understand Feed Forward Network see 
- * <a href="https://www.deepnetts.com/blog/machine-learning-tutorial-for-java-developers.html">Machine Learning Tutorial for Java Developers</a></p>
- * 
- * @see FeedForwardNetwork.Builder
- * @see NeuralNetwork
- * @see BackpropagationTrainer
- * 
+ * A feed-forward network: layers in a row, where each layer's outputs are
+ * the next layer's inputs. Use it for tables of numbers, for both
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#regression">regression</a> and
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#classification">classification</a>.
+ *
+ * <p>The usual network has an input layer, one or more fully connected
+ * hidden layers and an output layer. Create it with {@link #builder()};
+ * the package description has a complete example. The output layer and
+ * the loss function decide the task:
+ *
+ * <table class="striped">
+ *   <caption>Output layer and loss for each task</caption>
+ *   <thead>
+ *     <tr><th scope="col">Task</th><th scope="col">Output layer</th>
+ *         <th scope="col">Loss</th></tr>
+ *   </thead>
+ *   <tbody>
+ *     <tr><th scope="row">regression</th>
+ *         <td>{@code addOutputLayer(1, ActivationType.LINEAR)}</td>
+ *         <td>{@code MEAN_SQUARED_ERROR}</td></tr>
+ *     <tr><th scope="row">yes or no</th>
+ *         <td>{@code addOutputLayer(1, ActivationType.SIGMOID)}</td>
+ *         <td>{@code CROSS_ENTROPY}</td></tr>
+ *     <tr><th scope="row">one of K classes</th>
+ *         <td>{@code addOutputLayer(K, ActivationType.SOFTMAX)}</td>
+ *         <td>{@code CROSS_ENTROPY}</td></tr>
+ *   </tbody>
+ * </table>
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#feed-forward-network">Glossary: feed-forward
+ *      network</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/">Developer guide: creating a model</a>
+ * @since 4.0.0
  */
 public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrainer> {
                                                  
@@ -47,7 +63,7 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
     private transient TensorBase inputTensor; // should be transient for compatibility with community version
 
     /**
-     * Private constructor allows instantiation only using builder.
+     * Creates an empty network. Use {@link #builder()}.
      */
     private FeedForwardNetwork() {
         super();
@@ -55,12 +71,16 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
     }
 
     /**
-     * Sets network's input using given inputs and invokes the calculation of the network for the given input (forward pass).
-     * This method is usually used only during the training.
-     * You don't have to use it before the call to {@link FeedForwardNetwork#predict(float...)} since <code>predict()<code> 
-     * method sets given inputs and returns calculated outputs.
-     * @param inputs array of inputs to the network given as array of float values
-     * @throws IllegalArgumentException if size of the input vector does not match the number of the inputs of a network
+     * Sets the input from an array and computes the outputs of every layer.
+     * You don't need it before {@link #predict(float...)}, which does both.
+     *
+     * @implNote After the network is loaded from a file, this method throws
+     * {@code NullPointerException}, because the tensor it reuses is not
+     * saved. Use {@link #setInput(TensorBase)} instead.
+     *
+     * @param inputs the inputs
+     * @throws IllegalArgumentException if the number of inputs is not the
+     *         input layer's size (width times batch size)
      */
     public void setInput(final float... inputs) {
         if (inputTensor.numElements() != inputs.length) {
@@ -72,10 +92,23 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
     }
     
     /**
-     * Returns the network's prediction (outputs) for the given input.
-     * @param inputs array of inputs to the network given as array of float values
-     * @return model's prediction as network's output
-     * @throws IllegalArgumentException if size of the input vector does not match the number of the inputs of a network
+     * Returns this network's outputs for the given inputs.
+     *
+     * <pre>{@code
+     * float[] probabilities = net.predict(5.1f, 3.5f, 1.4f, 0.2f);
+     * }</pre>
+     *
+     * @implNote After the network is loaded from a file, this method throws
+     * {@code NullPointerException}, because the size check uses a tensor that
+     * is not saved. Use {@link #predict(TensorBase)} instead. With a batch
+     * input layer, the size check expects width times batch size inputs, so
+     * this method cannot be used.
+     *
+     * @param inputs one value per input
+     * @return the output layer's own array, which the next prediction
+     *         overwrites; copy it to keep it
+     * @throws IllegalArgumentException if the number of inputs does not match
+     *         the input layer
      */
     public float[] predict(float... inputs) {
         if (inputTensor.numElements() != inputs.length) {
@@ -87,11 +120,11 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
     }      
     
     /**
-     * Returns network output for the given input.
-     * This method is deprecated and predict method should be used instead.
-     * @param inputs 
-     * @return
-     * @deprecated 
+     * Returns this network's outputs for the given inputs.
+     *
+     * @param inputs the inputs
+     * @return the output layer's own array
+     * @deprecated Use {@link #predict(float...)}.
      */
     @Deprecated
     public float[] getOutput(final float[] inputs) {
@@ -101,19 +134,21 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
 
 
     /**
-     * Returns a builder for the {@link FeedForwardNetwork}
-     * @return builder instance
+     * Returns a new builder, the only way to create this network.
+     *
+     * @return a new builder
      */
     public static Builder builder() {
         return new Builder();
     }
 
     /**
-     * Builder of a {@link FeedForwardNetwork} instance.
-     * Provides methods for setting all the components of a feed forward neural network and 
-     * performs basic validation of settings in order to prevent illegal configuration.
-     * 
-     * @see FeedForwardNetwork
+     * Adds layers in order and creates a {@link FeedForwardNetwork}.
+     *
+     * <p>Call the methods in this order: {@code addInputLayer}, the hidden
+     * layers, {@code addOutputLayer}, {@code lossFunction}, then
+     * {@code build}. Each method returns this builder, so the calls can be
+     * chained.
      */
     public static class Builder {
 
@@ -129,16 +164,18 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         private ActivationType defaultActivationType = ActivationType.RELU;
         
         /**
-         * Flag to indicate if defaultActivationType should be used by the builder.
+         * Flag to indicate if defaultActivationType should be used by the
+         * builder.
          */
         private boolean setDefaultActivation = false;
 
         /**
-         * Adds input layer with the specified layerWidth (number of inputs) to the network.
-         * Input layer is always the first layer in the network which accepts the external input.
-         * 
-         * @param layerWidth width of the input layer that corresponds to the number of network's inputs
-         * @return builder instance
+         * Adds the input layer, for one sample at a time. It must be the first
+         * layer.
+         *
+         * @param layerWidth the number of inputs
+         * @return this builder
+         * @throws DeepNettsException if a layer was already added
          */
         public Builder addInputLayer(int layerWidth) {
             if (!network.getLayers().isEmpty()) throw new DeepNettsException("Input layer must be the first layer in the network!");
@@ -150,6 +187,16 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
             return this;
         }
         
+        /**
+         * Adds the input layer, for a batch of samples at a time. The input is
+         * then a {@code Tensor2D} with one column per sample. It must be the
+         * first layer.
+         *
+         * @param layerWidth the number of inputs per sample
+         * @param batchSize the number of samples in a batch
+         * @return this builder
+         * @throws DeepNettsException if a layer was already added
+         */
         public Builder addInputLayer(int layerWidth, int batchSize) {
             if (!network.getLayers().isEmpty()) throw new DeepNettsException("Input layer must be the first layer in the network!");
             InputLayer inLayer = new InputLayer(layerWidth, batchSize);            
@@ -160,6 +207,17 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
             return this;
         }        
         
+        /**
+         * Adds the input layer, for a batch of samples, with the layout used
+         * for GPU computation when {@code isGpu} is {@code true}. It must be
+         * the first layer.
+         *
+         * @param layerWidth the number of inputs per sample
+         * @param batchSize the number of samples in a batch
+         * @param isGpu whether to use the GPU layout
+         * @return this builder
+         * @throws DeepNettsException if a layer was already added
+         */
         public Builder addInputLayer(int layerWidth, int batchSize, boolean isGpu) {
             if (!network.getLayers().isEmpty()) throw new DeepNettsException("Input layer must be the first layer in the network!");
             InputLayer inLayer = new InputLayer(layerWidth, batchSize, isGpu);            
@@ -171,11 +229,12 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }           
 
         /**
-         * Adds to the network a fully connected layer with specified width and Relu activation function by default.
+         * Adds a fully connected hidden layer. The activation is the builder's
+         * default, {@code RELU}, or the one set by {@link
+         * #hiddenActivationFunction(ActivationType)} before this call.
          *
-         * @param layerWidth  width of the layer / number of neurons
-         * @return builder instance
-         * @see FullyConnectedLayer
+         * @param layerWidth the number of neurons
+         * @return this builder
          */
         public Builder addFullyConnectedLayer(int layerWidth) {
             FullyConnectedLayer layer = new FullyConnectedLayer(layerWidth, defaultActivationType);
@@ -184,10 +243,12 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Adds to the network several hidden fully connected layers with specified widths and default hidden activation function by default.
-         * @param layerWidths an array with widths for hidden fully connected layers.
-         * @return builder instance
-         * @see FullyConnectedLayer
+         * Adds one fully connected hidden layer per given width. The activation
+         * is the builder's default, {@code RELU}, or the one set by {@link
+         * #hiddenActivationFunction(ActivationType)} before this call.
+         *
+         * @param layerWidths the number of neurons in each layer, in order
+         * @return this builder
          */
         public Builder addHiddenFullyConnectedLayers(int... layerWidths) {
             for(int width : layerWidths) {
@@ -198,14 +259,13 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Adds fully connected addLayer with specified width and activation
-         * function to the network.
+         * Adds a fully connected hidden layer with the given activation.
          *
-         * @param layerWidth width of the layer to add
-         * @param activationType type of the activation function for layer to add
-         *
-         * @return builder instance
-         * @see ActivationFunction
+         * @param layerWidth the number of neurons
+         * @param activationType the activation function
+         * @return this builder
+         * @see <a href="https://www.deepnetts.com/cookbook/glossary/#activation-function">Glossary: activation
+         *      function</a>
          */
         public Builder addFullyConnectedLayer(int layerWidth, ActivationType activationType) {
             FullyConnectedLayer layer = new FullyConnectedLayer(layerWidth, activationType);
@@ -214,10 +274,12 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Adds fully connected hidden layers with widths given in layerWidths param and given activation function type.
-         * @param activationType type of activation function in hidden layers
-         * @param layerWidths widths of the hidden layers
-         * @return 
+         * Adds one fully connected hidden layer per given width, all with the
+         * given activation.
+         *
+         * @param activationType the activation function of every layer
+         * @param layerWidths the number of neurons in each layer, in order
+         * @return this builder
          */
         public Builder addHiddenFullyConnectedLayers(ActivationType activationType, int... layerWidths) {
             for(int width : layerWidths) {
@@ -228,10 +290,10 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Adds custom layer to this network (which inherits from AbstractLayer)
+         * Adds the given layer, such as a layer you wrote yourself.
          *
-         * @param layer
-         * @return builder instance
+         * @param layer the layer
+         * @return this builder
          */
         public Builder addLayer(AbstractLayer layer) {
             network.addLayer(layer);
@@ -239,10 +301,16 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Adds output layer to the neural network with specified width (number of outputs) and activation function type.
-         * @param width layer with which corresponds to number of network's outputs
-         * @param activationType type of the activation function to use in output layer
-         * @return builder instance
+         * Adds the output layer. It must be the last layer. With
+         * {@code SOFTMAX} it is a {@link SoftmaxOutputLayer}.
+         *
+         * @param width the number of outputs: 1 for regression or a yes-or-no
+         *        answer, or the number of classes
+         * @param activationType the activation function: {@code LINEAR} for
+         *        regression, {@code SIGMOID} for yes or no, {@code SOFTMAX} for
+         *        one of several classes
+         * @return this builder
+         * @see <a href="https://www.deepnetts.com/cookbook/glossary/#output-layer">Glossary: output layer</a>
          */
         public Builder addOutputLayer(int width, ActivationType activationType) {
             OutputLayer outputLayer = null;
@@ -260,10 +328,11 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         
 
         /**
-         * Sets default type of the activation function to use for all hidden layers in the network.
-         * @param activationType type of activation function
-         * @return instance of the current builder
-         * @see ActivationType
+         * Sets the activation of the hidden layers added after this call
+         * without an explicit activation. Layers added before it keep theirs.
+         *
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder hiddenActivationFunction(ActivationType activationType) {
             this.defaultActivationType = activationType;
@@ -273,12 +342,14 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
 
 
         /**
-         * Sets loss function to be used by created neural network.
-         * Loss function calculates the network's error during the training as 
-         * a difference between actual and target output provided in training set.
-         * 
-         * @param lossType type of a loss function
-         * @return instance of the current builder
+         * Sets the loss function. With {@code CROSS_ENTROPY} and one output,
+         * the loss is binary cross-entropy. Call it after
+         * {@link #addOutputLayer(int, ActivationType)}.
+         *
+         * @param lossType the kind of loss
+         * @return this builder
+         * @throws NullPointerException if no output layer was added yet
+         * @see <a href="https://www.deepnetts.com/cookbook/glossary/#loss-function">Glossary: loss function</a>
          */
         public Builder lossFunction(LossType lossType) {
             LossFunction loss = null;
@@ -299,12 +370,14 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Initializes random number generator with the specified seed in order to
-         * get same random number sequences used for weights initialization.
-         * Specifying this value enables getting same/repeatable initialization.
+         * Sets the seed of the random numbers used to create the weights, so
+         * that every run starts from the same weights.
          *
-         * @param seed
-         * @return instance of the current builder
+         * @apiNote The seed is global: it applies to every network and layer
+         * created afterward, not only this one. Call it before {@code build}.
+         *
+         * @param seed the seed
+         * @return this builder
          */
         public Builder randomSeed(long seed) {
             RandomGenerator.getDefault().initSeed(seed);
@@ -312,8 +385,13 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
         }
 
         /**
-         * Builds an instance of FeedForwardNetwork with settings specified in this builder.
-         * @return an instance of the FeedForwardNetwork created by this builder
+         * Connects the layers, creates their weights and returns the network.
+         *
+         * <p>This method does not check the network. Without an output layer or
+         * a loss function it still returns a network, which fails later with a
+         * {@code NullPointerException}.
+         *
+         * @return the network
          */
         public FeedForwardNetwork build() {
 

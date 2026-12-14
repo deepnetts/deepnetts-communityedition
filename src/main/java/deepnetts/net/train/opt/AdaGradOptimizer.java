@@ -9,12 +9,22 @@ import deepnetts.tensor.TensorBase;
 import java.io.Serializable;
 
 /**
- * Implementation of ADAGRAD  {@link Optimizer} , which uses sum of squared previous gradients
- * to adjust a global learning rate for each weight.
- * Recommended initial value for the learning rate is 0.01
- * 
- * Original paper1: https://www.jmlr.org/papers/volume12/duchi11a/duchi11a.pdf
- * 
+ * AdaGrad: gives each weight its own learning rate, which shrinks as the
+ * weight's gradients add up,
+ * <pre>
+ *   change = -learningRate / (sqrt(G) + 1e-7) * gradient
+ *   G = G + gradient^2
+ * </pre>
+ * Weights that already moved a lot take smaller steps; rarely updated
+ * weights keep larger ones. Because {@code G} only grows, the steps shrink
+ * toward zero over a long training. A learning rate of 0.01 is typical.
+ *
+ * @implNote {@code G} starts at 1 (Keras uses 0.1), and the step uses
+ * {@code G} from before the current gradient is added. In batch mode each
+ * sample of a batch counts as a separate step.
+ * @see <a href="https://www.jmlr.org/papers/volume12/duchi11a/duchi11a.pdf">
+ *      Duchi et al., Adaptive Subgradient Methods</a>
+ * @since 4.0.0
  */
 public final class AdaGradOptimizer implements Optimizer, Serializable { // better make them transient
     
@@ -33,12 +43,42 @@ public final class AdaGradOptimizer implements Optimizer, Serializable { // bett
             This in turn causes the learning rate to shrink and eventually become infinitesimally small,
             at which point the algorithm is no longer able to acquire additional knowledge.    
     */    
+    /**
+     * The global learning rate.
+     *
+     * @serial
+     */
     private float learningRate; // global learning rate 
+    /**
+     * {@code G}: the sum of squared gradients of each weight.
+     *
+     * @serial
+     */
     private final TensorBase prevGradSqrSum;  // ovo je Gt za gradiente za weights
+    /**
+     * {@code prevGradSqrSum} as a {@code Tensor2D}, or {@code null}.
+     *
+     * @serial
+     */
     private Tensor2D prevGradSqrSum2D;  // ovo je Gt za gradiente za weights
+    /**
+     * {@code prevGradSqrSum} as a {@code Tensor4D}, or {@code null}.
+     *
+     * @serial
+     */
     private Tensor4D prevGradSqrSum4D;  // ovo je Gt za gradiente za weights
+    /**
+     * The sum of squared gradients of each bias.
+     *
+     * @serial
+     */
     private final Tensor1D prevBiasSqrSum; // isto Gt samo za biase
     
+    /**
+     * A small number that prevents division by zero.
+     *
+     * @serial
+     */
     private float eps = 1e-7f;
              
     // sa dobrom kombinacijom lr=0.01 inicijalne akumulacije 0.1 daje odlicne rezultate z mnist
@@ -51,6 +91,13 @@ public final class AdaGradOptimizer implements Optimizer, Serializable { // bett
     // One of Adagrad’s main benefits is that it eliminates the need to manually tune the learning rate. Most
     // implementations use a default value of 0:01 and leave it at that.
     
+    /**
+     * Creates this optimizer for the given layer, with the layer's current
+     * learning rate.
+     * 
+     * @param layer the layer whose weights this optimizer changes; its
+     *        weights must already exist
+     */
     public AdaGradOptimizer(AbstractLayer layer) {
         this.learningRate   = layer.getLearningRate();
         this.prevGradSqrSum = layer.getDeltaWeights().copy(); // pvde je problem ako je prethodni layer fltten
@@ -79,6 +126,12 @@ public final class AdaGradOptimizer implements Optimizer, Serializable { // bett
     // gradijent obuhvata i input!
     // deltaWeight
     // 
+    /**
+     * {@inheritDoc}
+     * 
+     * @throws DeepNettsException if {@code idxs} does not have 2 or 4
+     *         indexes
+     */
     @Override
     public float calculateDeltaWeight(final float grad, final int... idxs) {
             // 1. Da li je EPS ispod ili van korena  - svi ga pisu ispod! a py toch u formuli izvan
@@ -113,6 +166,13 @@ public final class AdaGradOptimizer implements Optimizer, Serializable { // bett
         this.learningRate = learningRate;
     }    
 
+    /**
+     * Not supported.
+     * 
+     * @param grad changed in place before the exception is thrown
+     * @return never returns
+     * @throws UnsupportedOperationException always
+     */
     @Override
     public TensorBase calculateDeltaWeight(TensorBase grad) {
         grad.multiply(-learningRate).div(prevGradSqrSum.copy().sqrt().add(eps));
@@ -120,6 +180,13 @@ public final class AdaGradOptimizer implements Optimizer, Serializable { // bett
         throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
     }
 
+    /**
+     * Not supported.
+     * 
+     * @param grad changed in place before the exception is thrown
+     * @return never returns
+     * @throws UnsupportedOperationException always
+     */
     @Override
     public Tensor1D calculateDeltaBias(Tensor1D grad) {
         grad.multiply(-learningRate).div(prevBiasSqrSum.copy().sqrt().add(eps));

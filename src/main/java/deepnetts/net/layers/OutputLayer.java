@@ -36,38 +36,96 @@ import java.util.concurrent.Callable;
 import java.util.logging.Logger;
 
 /**
- * Output layer of a neural network. It is always the last layer in a neural
- * network, and gives the final output of a network.
+ * The last layer of a network, which gives its predictions. It works like
+ * a {@link FullyConnectedLayer}, {@code y = f(W x + b)}, but computes its
+ * deltas from the errors of the
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#loss-function">loss function</a> instead of a next layer.
  *
- * @see AbstractLayer
- * @see Layer
- * @see NeuralNetwork
+ * <p>Choose the activation function to match the task:
+ * <ul>
+ *   <li>{@code LINEAR} with mean squared error for
+ *       <a href="https://www.deepnetts.com/cookbook/glossary/#regression">regression</a>;
+ *   <li>{@code SIGMOID} with cross-entropy for
+ *       <a href="https://www.deepnetts.com/cookbook/glossary/#binary-classification">binary classification</a>.
+ * </ul>
+ * For <a href="https://www.deepnetts.com/cookbook/glossary/#multiclass-classification">multiclass
+ * classification</a>, the network builders use a
+ * {@link SoftmaxOutputLayer} instead.
  *
+ * <p>Example, one sigmoid output for a yes/no answer:
+ * <pre>{@code
+ * FeedForwardNetwork net = FeedForwardNetwork.builder()
+ *         .addInputLayer(4)
+ *         .addFullyConnectedLayer(16)
+ *         .addOutputLayer(1, ActivationType.SIGMOID)
+ *         .lossFunction(LossType.CROSS_ENTROPY)
+ *         .build();
+ * }</pre>
+ *
+ * @apiNote Use the combinations above. With cross-entropy and any
+ * activation other than {@code SIGMOID}, {@link #backward()} computes no
+ * deltas, so the network does not learn.
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#output-layer">Glossary: output layer</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/lectures/04-model-development/#7-match-output-activation-and-loss">
+ *      Lecture: match output activation and loss</a>
+ * @since 4.0.0
  */
 public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D> {
 
     private static final long serialVersionUID = 4319240027730054207L;
 
+    /**
+     * The errors of the outputs, set by the loss function before each
+     * backward pass. Same shape as the outputs.
+     *
+     * @serial
+     */
     protected TensorBase outputErrors;
+    /**
+     * The names of the outputs.
+     *
+     * @serial
+     */
     protected final String[] labels;
+    /**
+     * The loss function used in training, which decides how the deltas are
+     * computed.
+     *
+     * @serial
+     */
     protected LossType lossType;
 
+    /**
+     * Whether this layer uses more than one thread. Not used by this class;
+     * {@link SoftmaxOutputLayer} sets it.
+     */
     protected transient boolean multithreaded = false;
+    /**
+     * The forward pass tasks, one per thread, when multithreaded.
+     */
     protected transient ArrayList<Callable<Void>> forwardTasks;
+    /**
+     * The backward pass tasks, one per thread, when multithreaded.
+     */
     protected transient ArrayList<Callable<Void>> backwardTasks;
 //    private transient Forward forwardComputation; 
 //    private transient Backward backwardComputation;
 
     private static final Logger LOG = Logger.getLogger(DeepNetts.class.getName());
 
+    /**
+     * Not used. Always 0.
+     *
+     * @serial
+     */
     private float singleOutInput;
 
     /**
-     * Creates an instance of output layer with specified width (number of
-     * outputs) and sigmoid activation function by default. Outputs are labeled
-     * using generic names "Output1, 2, 3..."
-     *
-     * @param width layer width which represents number of network outputs
+     * Creates an output layer with sigmoid activation.
+     * 
+     * @param width the number of outputs
+     * @implNote This constructor creates one label, {@code "out0"}, whatever
+     * the width. The other constructors create one label per output.
      */
     public OutputLayer(int width) {
         super(ActivationType.SIGMOID);
@@ -83,12 +141,11 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
     }
 
     /**
-     * Creates an instance of output layer with specified width (number of
-     * outputs) and specified activation function. Outputs are labeled using
-     * generic names "Output1, 2, 3..."
-     *
-     * @param width layer width whic represents number of network outputs
-     * @param actType activation function type for this layer
+     * Creates an output layer with the given activation function. The
+     * outputs are labeled {@code Output0}, {@code Output1}, and so on.
+     * 
+     * @param width the number of outputs
+     * @param actType the activation function
      */
     public OutputLayer(int width, ActivationType actType) {
         super(actType);
@@ -104,13 +161,11 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
     }
 
     /**
-     * Creates an instance of output layer with specified width (number of
-     * outputs) and linear activation function by default. Typically linear
-     * activation is used for regression tasks, while sigmoid activation is used
-     * for binary classification problems.
-     *
-     * @param outputLabels labels for network's outputs
-     * @param actType activation function type for this layer
+     * Creates an output layer with one output for each label.
+     * 
+     * @param outputLabels the names of the outputs; the array is used, not
+     *        copied
+     * @param actType the activation function
      */
     public OutputLayer(String[] outputLabels, ActivationType actType) {
         super(actType);
@@ -120,22 +175,50 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
         this.labels = outputLabels;
     }
 
+    /**
+     * Sets the output errors. The loss function calls this method.
+     * 
+     * @param outputErrors the errors, with the same shape as the outputs
+     */
     public final void setOutputErrors(final TensorBase outputErrors) {
         this.outputErrors = outputErrors;
     }
 
+    /**
+     * Returns the output errors. The tensor is not a copy: the loss function
+     * fills it, and {@link #backward()} changes it in place.
+     * 
+     * @return the output errors
+     */
     public final TensorBase getOutputErrors() {
         return outputErrors;
     }
 
+    /**
+     * Returns the type of the loss function.
+     * 
+     * @return the loss type, or {@code null} if it was not set
+     */
     public final LossType getLossType() {
         return lossType;
     }
 
+    /**
+     * Sets the type of the loss function, which decides how {@link
+     * #backward()} computes the deltas. The network builders call this method.
+     * 
+     * @param lossType the loss type
+     */
     public void setLossType(LossType lossType) {
         this.lossType = lossType;
     }
 
+    /**
+     * Creates the outputs, deltas, output errors, weights and biases. The
+     * weights get Xavier initialization (uniform in
+     * {@code +-sqrt(6 / (inputs + outputs))}), and the biases are random
+     * between -0.5 and 0.5.
+     */
     @Override
     public void init() {
 
@@ -174,6 +257,10 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
         initTransientFields();
     }
 
+    /**
+     * Chooses the single-sample or batch implementation. This layer is always
+     * single-threaded.
+     */
     @Override
     public void initTransientFields() {
 
@@ -188,9 +275,12 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
     }
 
     /**
-     * This method implements forward pass for the output layer.
-     *
-     * Calculates weighted input and layer outputs using sigmoid function.
+     * Computes {@code f(W x + b)} for the outputs of the previous layer.
+     * 
+     * @implNote In batch mode, if {@link deepnetts.core.DeepNetts#getMaxThreads()}
+     * is greater than 1, this method fails with a
+     * {@code NullPointerException}, because this layer does not give its
+     * weights a thread pool.
      */
     @Override
     public void forward() {
@@ -244,11 +334,19 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
     }
 
     /**
-     * This method implements backward pass for the output layer.
-     *
-     * http://peterroelants.github.io/posts/neural_network_implementation_intermezzo01/
-     * http://neuralnetworksanddeeplearning.com/chap3.html#introducing_the_cross-entropy_cost_function
-     * http://neuralnetworksanddeeplearning.com/chap3.html
+     * Computes the deltas from the output errors, and the weight and bias
+     * changes. First, the output errors are divided in place: by the number of
+     * outputs for one sample, or by the batch size in batch mode. Then:
+     * <ul>
+     *   <li>mean squared error: {@code delta = error * f'(y)};
+     *   <li>cross-entropy with sigmoid: {@code delta = error}, because the
+     *       derivative of the sigmoid cancels out.
+     * </ul>
+     * 
+     * @implNote If this layer is not {@linkplain #isTrainable() trainable},
+     * this method does nothing. With cross-entropy and an activation function
+     * other than sigmoid, or with no loss type, the deltas are not computed and
+     * keep their previous values.
      */
     @Override
     public void backward() {
@@ -501,7 +599,9 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
     }
 
     /**
-     * Applies weight changes after one learning iteration or batch
+     * {@inheritDoc}
+     * 
+     * <p>In batch mode, it then resets the weight and bias changes to 0.
      */
     @Override
     public void applyWeightChanges() {
@@ -532,6 +632,12 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
 
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Output Layer { width:1, activation:SIGMOID}}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "Output Layer { width:" + width + ", activation:" + activationType.name() + "}";
@@ -591,6 +697,11 @@ public class OutputLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>
         }
     }
 
+    /**
+     * Not used.
+     * 
+     * @return always 0
+     */
     public float getSingleOutInput() {
         return singleOutInput;
     }

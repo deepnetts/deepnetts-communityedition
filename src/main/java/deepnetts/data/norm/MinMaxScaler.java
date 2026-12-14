@@ -29,22 +29,63 @@ import javax.visrec.ml.data.DataSet;
 import deepnetts.data.MLDataItem;
 
 /**
- * Performs Min Max normalization on the given data set.
- * 
- * @author Zoran Sevarac
+ * Scales each column with (x - min) / (max - min), which maps
+ * non-negative values to [0, 1]. Scales inputs and targets.
+ *
+ * <pre>{@code
+ * MinMaxScaler scaler = DataSets.scaleToMinMax(trainingSet);
+ * }</pre>
+ *
+ * @implNote Min and max are the values with the smallest and largest
+ *           absolute value, so columns with negative values are not
+ *           mapped to [0, 1]: -10, 0, 10 become -1, 0, 1. A column with
+ *           a single value becomes {@code NaN}.
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#min-max-scaling">Glossary: min-max scaling</a>
+ * @since 4.0.0
  */
 public class MinMaxScaler extends AbstractScaler {
+    /**
+     * The minimum of each input column.
+     *
+     * @serial
+     */
     private TensorBase minInput;
+    /**
+     * The maximum of each input column.
+     *
+     * @serial
+     */
     private TensorBase maxInput;
+    /**
+     * The minimum of each target column.
+     *
+     * @serial
+     */
     private TensorBase minOutput;   // ovo ne bi trebalo na outputs da se primenjuje???
+    /**
+     * The maximum of each target column.
+     *
+     * @serial
+     */
     private TensorBase maxOutput;   
+    /**
+     * Max minus min, for each input column.
+     *
+     * @serial
+     */
     private final TensorBase inDivider;
+    /**
+     * Max minus min, for each target column.
+     *
+     * @serial
+     */
     private final TensorBase outDivider;
     
     /**
-     * Creates a new instance of max normalizer initialized to max values in given data set.
-     * 
-     * @param dataSet 
+     * Creates a scaler with the minimums and maximums of the given data set.
+     * The data set is not changed.
+     *
+     * @param dataSet the data set, not empty
      */
     public MinMaxScaler(DataSet<MLDataItem> dataSet) {
         // find min and max values for each component of input and output tensor/vector
@@ -67,10 +108,9 @@ public class MinMaxScaler extends AbstractScaler {
     }
         
     /**
-     * Performs normalization on the given inputs.
-     * x = (x-min) / (max-min)
-     * 
-     * @param dataSet data set to normalize
+     * Scales the inputs and targets of every item, in place.
+     *
+     * @param dataSet the data set to scale
      */
     @Override
     public void apply(DataSet<MLDataItem> dataSet) {
@@ -82,6 +122,11 @@ public class MinMaxScaler extends AbstractScaler {
         }
     }
     
+    /**
+     * Scales the input, in place.
+     *
+     * @param input the input
+     */
     @Override
     public void scaleInput(TensorBase input) {
         input.sub(minInput);

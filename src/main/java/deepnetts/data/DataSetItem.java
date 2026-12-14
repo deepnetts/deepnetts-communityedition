@@ -4,8 +4,13 @@ import deepnetts.tensor.Tensor1D;
 import deepnetts.tensor.TensorBase;
 
 /**
- * Represents a basic data set item (single row) with input tensor and target
- * vector in a data set.
+ * One row of a data set: an input tensor and a target tensor.
+ *
+ * <pre>{@code
+ * DataSetItem item = new DataSetItem(new float[] {0, 1}, new float[] {1});
+ * }</pre>
+ *
+ * @since 4.0.0
  */
 public class DataSetItem implements MLDataItem {
 
@@ -14,11 +19,24 @@ public class DataSetItem implements MLDataItem {
     private float error; // error measure
 
    
+    /**
+     * Creates an item from two tensors. The tensors are stored, not copied.
+     *
+     * @param input the input
+     * @param targetOutput the target output
+     */
     public DataSetItem(TensorBase input, TensorBase targetOutput) {
         this.input = input;
         this.targetOutput = targetOutput;
     }
 
+    /**
+     * Creates an item from two arrays, wrapped in {@code Tensor1D} objects.
+     *
+     * @param in the input values; the array becomes the tensor's storage
+     * @param targetOut the target values; the array becomes the tensor's
+     *        storage
+     */
     public DataSetItem(float[] in, float[] targetOut) {
         this.input = new Tensor1D(in);
         this.targetOutput = new Tensor1D(targetOut);

@@ -52,12 +52,26 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * File utilities for saving and loading neural networks.
+ * Saves and loads networks: as Java serialization (architecture and
+ * weights) or as JSON (architecture only).
  *
-
+ * <pre>{@code
+ * FileIO.writeToFile(network, "iris.dnet");      // or network.save(...)
+ * FeedForwardNetwork loaded =
+ *         FileIO.createFromFile("iris.dnet", FeedForwardNetwork.class);
+ * }</pre>
+ *
+ * @implNote A loaded feed-forward network throws
+ *           {@code NullPointerException} from {@code predict(float...)};
+ *           use {@code predict(Tensor)}. Saving fails after
+ *           multithreaded batch training.
+ * @since 4.0.0
  */
 public class FileIO {
 
+    /**
+     * The usual file extension, {@code "dnet"}.
+     */
     public static final String NETWORK_FILE_EXT = "dnet";
 
     /**
@@ -66,11 +80,13 @@ public class FileIO {
     private FileIO() { }
 
     /**
-     * Serializes specified neural network to file with specified file.
+     * Saves a network with Java serialization.
      *
-     * @param neuralNet neural network to save
-     * @param fileName name of the file
-     * @throws IOException if something goes wrong
+     * @param neuralNet the network; switched to
+     *        <a href="https://www.deepnetts.com/cookbook/glossary/#inference">inference</a>
+     *        mode first
+     * @param fileName the file; overwritten if it exists
+     * @throws IOException if the file can't be written
      */
     public static void writeToFile(NeuralNetwork neuralNet, String fileName) throws IOException {
         neuralNet.setMode(Mode.INFERENCE);
@@ -79,6 +95,13 @@ public class FileIO {
         }
     }
 
+    /**
+     * Saves the architecture of a network as JSON; see {@link #toJson}.
+     *
+     * @param neuralNet the network
+     * @param fileName the file; overwritten if it exists
+     * @throws IOException if the file can't be written
+     */
     public static void writeToFileAsJson(NeuralNetwork neuralNet, String fileName) throws IOException {
         String jsonStr = toJson(neuralNet);
         try (PrintWriter pw = new PrintWriter(new File(fileName))) {
@@ -86,6 +109,18 @@ public class FileIO {
         }
     }
 
+    /**
+     * Loads a network saved with {@link #writeToFile}.
+     *
+     * @param <T> the network type
+     * @param fileName the file
+     * @param clazz the network class, for example
+     *        {@code FeedForwardNetwork.class}
+     * @return the network
+     * @throws ClassCastException if the file holds another type
+     * @throws ClassNotFoundException if a class in the file is unknown
+     * @throws IOException if the file can't be read
+     */
     public static <T> T createFromFile(String fileName, Class<T> clazz) throws IOException, ClassNotFoundException {
         T neuralNet;
         try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(fileName))) {
@@ -94,6 +129,17 @@ public class FileIO {
         return neuralNet;
     }
     
+    /**
+     * Loads a network saved with {@link #writeToFile}.
+     *
+     * @param <T> the network type
+     * @param file the file
+     * @param clazz the network class
+     * @return the network
+     * @throws ClassCastException if the file holds another type
+     * @throws ClassNotFoundException if a class in the file is unknown
+     * @throws IOException if the file can't be read
+     */
     public static <T> T createFromFile(File file, Class<T> clazz) throws IOException, ClassNotFoundException {
         T neuralNet;
         try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(file))) {
@@ -102,6 +148,14 @@ public class FileIO {
         return neuralNet;
     }    
 
+    /**
+     * Loads a network saved with {@link #writeToFile}, of any type.
+     *
+     * @param file the file
+     * @return the network
+     * @throws ClassNotFoundException if a class in the file is unknown
+     * @throws IOException if the file can't be read
+     */
     public static NeuralNetwork createFromFile(File file) throws IOException, ClassNotFoundException {
         NeuralNetwork nnet;
         try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(file))) {
@@ -112,10 +166,21 @@ public class FileIO {
 
 
     /**
-     * Returns JSON representation of specified neural network object.
+     * Returns the architecture of a network as JSON: network type, layers
+     * and loss function.
      *
-     * @param nnet
-     * @return
+     * <p>Example for a small classifier:
+     * <pre>{@code
+     * {"networkType":"FEEDFORWARD","lossFunction":"CROSS_ENTROPY",
+     *  "layers":[{"layerType":"INPUT","width":4},
+     *            {"layerType":"FULLY_CONNECTED","width":5,"activation":"TANH"},
+     *            {"layerType":"OUTPUT","width":3,"activation":"SOFTMAX"}]}
+     * }</pre>
+     *
+     * @param nnet a feed-forward or convolutional network
+     * @return the JSON text
+     * @apiNote Weights and biases are not included: a network created from
+     *          the JSON starts from new random weights.
      */
     public static String  toJson(NeuralNetwork<?> nnet) {
         JSONObject json = new JSONObject();
@@ -194,11 +259,27 @@ public class FileIO {
         return json.toString();
     }
 
+     /**
+      * Builds a new, untrained network from JSON made by {@link #toJson}.
+      *
+      * @param jsonStr the JSON text
+      * @return the network
+      * @throws RuntimeException if the network type is unknown
+      */
      public static NeuralNetwork createFromJson(String jsonStr) {
         JSONObject obj = new JSONObject(jsonStr);
         return createFromJson(obj);
      }
 
+     /**
+      * Builds a new, untrained network from a JSON file.
+      *
+      * @param file the file
+      * @return the network
+      * @throws FileNotFoundException if the file does not exist
+      * @throws IOException if the file can't be read
+      * @implNote The file is not closed.
+      */
      public static NeuralNetwork createFromJson(File file) throws FileNotFoundException, IOException {
          BufferedReader br = new BufferedReader(new FileReader(file));
          StringBuilder sb = new StringBuilder();
@@ -209,6 +290,13 @@ public class FileIO {
          return createFromJson(sb.toString());
      }
 
+    /**
+     * Builds a new, untrained network from parsed JSON.
+     *
+     * @param jsonObj the JSON
+     * @return the network
+     * @throws RuntimeException if the network type is unknown
+     */
     public static NeuralNetwork createFromJson(JSONObject jsonObj) {
        String networkType = jsonObj.getString("networkType");
 
@@ -221,6 +309,12 @@ public class FileIO {
        throw new RuntimeException("Unknown network type: "+networkType);
     }
 
+    /**
+     * Builds a new, untrained convolutional network from parsed JSON.
+     *
+     * @param jsonObj the JSON
+     * @return the network
+     */
     public static ConvolutionalNetwork createConvolutionalNetworkFromJson(JSONObject jsonObj) {
         JSONArray jsonLayers = jsonObj.getJSONArray("layers");
 
@@ -311,6 +405,12 @@ public class FileIO {
         return neuralNet;
     }
 
+    /**
+     * Builds a new, untrained feed-forward network from parsed JSON.
+     *
+     * @param jsonObj the JSON
+     * @return the network
+     */
     public static FeedForwardNetwork createFeedForwardNetworkFromJson(JSONObject jsonObj) {
         JSONArray jsonLayers = jsonObj.getJSONArray("layers");
 

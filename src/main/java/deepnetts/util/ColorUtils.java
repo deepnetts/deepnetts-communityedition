@@ -24,25 +24,56 @@ package deepnetts.util;
 import java.awt.Color;
 
 /**
+ * Static helpers for packed RGB colors, as returned by
+ * {@link java.awt.image.BufferedImage#getRGB(int, int)}.
  *
-
+ * @since 4.0.0
  */
 public final class ColorUtils {
 
     private ColorUtils() { }
 
+    /**
+     * Returns the red part of a packed color.
+     *
+     * @param color the packed color
+     * @return red, 0 to 255
+     */
     public final static int getRed(final int color) {
         return (color >> 16) & 0xFF;
     }
 
+    /**
+     * Returns the green part of a packed color.
+     *
+     * @param color the packed color
+     * @return green, 0 to 255
+     */
     public final static int getGreen(final int color) {
         return (color >> 8) & 0xFF;
     }
 
+    /**
+     * Returns the blue part of a packed color.
+     *
+     * @param color the packed color
+     * @return blue, 0 to 255
+     */
     public final static int getBlue(final int color) {
         return color & 0xFF;
     }
     
+    /**
+     * Returns a heat-map color for a value: blue at {@code min}, green in
+     * the middle and red at {@code max}.
+     *
+     * @param min the smallest value
+     * @param max the largest value
+     * @param val the value; must lie between {@code min} and {@code max}
+     * @return the color
+     * @throws IllegalArgumentException if {@code val} is outside the range
+     * @implNote Also prints the value to standard output.
+     */
     public static Color getColorFor(float min, float max, float val) { // value [0..1]
         // max alpha FF
 //        def rgb(minimum, maximum, value):

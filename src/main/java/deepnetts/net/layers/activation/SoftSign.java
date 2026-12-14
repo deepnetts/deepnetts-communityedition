@@ -6,19 +6,35 @@ import deepnetts.tensor.Tensor4D;
 import java.io.Serializable;
 
 /**
- * Soft sign activation function
+ * The softsign function: {@code y = x / (1 + |x|)}, which squashes any input
+ * into the range -1 to 1, like {@link Tanh} but more gently.
+ *
+ * <p>There is no {@link ActivationType} for softsign, so network builders
+ * cannot use it.
+ *
+ * @since 4.0.0
  */
 public final class SoftSign implements ActivationFunction, Serializable {
 
+    /**
+     * Returns {@code x / (1 + |x|)}.
+     *
+     * @param x the input
+     * @return the output, from -1 to 1
+     */
     @Override
     public float getValue(final float x) {
        return x / (1 + Math.abs(x));
     }
 
     /**
-     * Note that this method accepts x as param not y as others
-     * @param x
-     * @return 
+     * Returns the derivative {@code 1 / (1 + |x|)²} for the input {@code x}.
+     *
+     * <p>Unlike every other activation function, this method takes the
+     * <em>input</em> {@code x}, not the output {@code y}.
+     *
+     * @param x the input of this function
+     * @return the derivative at {@code x}
      */
     @Override
     public float getPrime(final float x) {

@@ -29,29 +29,61 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Convolutional neural network is an extension of feed forward network, which
- * can include 2D and 3D adaptive preprocessing layers (Convolutional and
- * MaxPooling layer), which is specialized to learn to recognize features in
- * images. Images are fed as 3-dimensional tensors (multidimensional arrays).
- * Although primary used for images, they can also be applied to other types of
- * problems.
+ * A convolutional network, for images. Convolutional layers find small
+ * patterns such as edges, max pooling layers shrink the result, and fully
+ * connected layers at the end make the decision.
  *
- * @see ConvolutionalLayer
- * @see MaxPoolingLayer
- * @see BackpropagationTrainer
+ * <pre>{@code
+ * ConvolutionalNetwork net = ConvolutionalNetwork.builder()
+ *         .addInputLayer(28, 28, 1)          // 28 x 28, 1 channel
+ *         .addConvolutionalLayer(8, 3)       // 8 filters, 3 x 3
+ *         .addMaxPoolingLayer(2, 2)          // 28 x 28 -> 14 x 14
+ *         .addFullyConnectedLayer(32)
+ *         .addOutputLayer(10, ActivationType.SOFTMAX)
+ *         .lossFunction(LossType.CROSS_ENTROPY)
+ *         .build();
+ * TensorBase probabilities = net.predict(image); // Tensor3D (1, 28, 28)
+ * }</pre>
  *
- * @author Zoran Sevarac
+ * <p>Between the last convolutional or pooling layer and the first fully
+ * connected layer, {@code build()} adds a
+ * {@link deepnetts.net.layers.FlattenLayer}, which turns the feature maps
+ * into one list of numbers. So {@link #getLayers()} has one more layer
+ * than you added.
+ *
+ * @apiNote Put a fully connected layer before the output layer. A softmax
+ * output layer directly after a convolutional or pooling layer makes
+ * {@code build()} throw {@code NullPointerException}.
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#convolutional-neural-network">Developer guide:
+ *      convolutional neural network</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/lectures/06-convolutional-neural-networks/">Lecture
+ *      6: convolutional neural networks</a>
+ * @since 4.0.0
  */
 public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> implements Serializable {
 
     private static final long serialVersionUID = 7311052836990578126L;
 
+    /**
+     * Creates an empty network. Use {@link #builder()}.
+     */
     private ConvolutionalNetwork() {
         super();
         setTrainer(new BackpropagationTrainer(this));
     }
 
     // override set input to apply image preprocessing
+    /**
+     * Applies the {@linkplain #setPreprocessing preprocessing}, if any, then
+     * does the same as {@link NeuralNetwork#setInput(TensorBase)}.
+     *
+     * @implNote The preprocessing changes the given tensor in place, like the
+     * normalizer.
+     *
+     * @param input the image, a {@code Tensor3D} of shape
+     *        {@code (channels, height, width)}
+     */
     @Override
     public void setInput(TensorBase input) {
         if (getPreprocessing() != null) {
@@ -61,18 +93,25 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
     }
 
     /**
-     * Returns a builder for the {@link ConvolutionalNetwork}
+     * Returns a new builder, the only way to create this network.
      *
-     * @return builder instance
+     * @return a new builder
      */
     public static ConvolutionalNetwork.Builder builder() {
         return new Builder();
     }
 
     /**
-     * Builder for a convolutional neural network.
+     * Adds layers in order and creates a {@link ConvolutionalNetwork}.
      *
-     * @see ConvolutionalNetwork
+     * <p>Call the methods in this order: {@code addInputLayer}, the
+     * convolutional and pooling layers, the fully connected layers,
+     * {@code addOutputLayer}, {@code lossFunction}, then {@code build}. Each
+     * method returns this builder.
+     *
+     * <p>Layers added without an activation get {@code RELU}. Sizes follow the
+     * layers: a convolutional layer keeps the width and height (with stride
+     * 1), and a pooling layer divides them by its stride.
      */
     public static class Builder {
 
@@ -83,12 +122,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         private boolean setDefaultActivation = false;
 
         /**
-         * Input layer with specified width and height, and 3 channels by
-         * default.
+         * Adds the input layer for color images with 3 channels (red, green,
+         * blue). It must be the first layer.
          *
-         * @param width
-         * @param height
-         * @return
+         * @param width the image width in pixels
+         * @param height the image height in pixels
+         * @return this builder
          */
         public Builder addInputLayer(int width, int height) {
             InputLayer inLayer = new InputLayer(3, width, height);
@@ -99,12 +138,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Input layer with specified width, height and number of channels
-         * (depth).
+         * Adds the input layer for images, one at a time. It must be the first
+         * layer; this method does not check that.
          *
-         * @param width width of the input Tensor
-         * @param height height of the input Tensor
-         * @param channels depth of the input Tensor
+         * @param width the image width in pixels
+         * @param height the image height in pixels
+         * @param channels the number of channels: 1 for grayscale, 3 for color
          * @return this builder
          */
         public Builder addInputLayer(int width, int height, int channels) {
@@ -115,6 +154,16 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
             return this;
         }
 
+        /**
+         * Adds the input layer for a batch of images. It must be the first
+         * layer.
+         *
+         * @param batchSize the number of images in a batch
+         * @param width the image width in pixels
+         * @param height the image height in pixels
+         * @param channels the number of channels: 1 for grayscale, 3 for color
+         * @return this builder
+         */
         public Builder addInputLayer(int batchSize, int width, int height, int channels) {
             InputLayer inLayer = new InputLayer(batchSize, channels, width, height);
             neuralNet.setInputLayer(inLayer);
@@ -124,15 +173,11 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds fully connected layer with specified width and default
-         * activation function. In fully connected layer each neuron is
-         * connected to all outputs from previous layer.
+         * Adds a fully connected layer. The activation is the builder's
+         * default, {@code RELU}.
          *
-         * @param layerWidth width of the layer which corresponds to the number
-         * of outputs/neurons in this layer
-         * @return current builder instance
-         * @see FullyConnectedLayer
-         * @see ActivationType
+         * @param layerWidth the number of neurons
+         * @return this builder
          */
         public Builder addFullyConnectedLayer(int layerWidth) {
             FullyConnectedLayer layer = new FullyConnectedLayer(layerWidth, defaultActivationType); // ovde staviti defaultActivationType
@@ -141,16 +186,11 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds fully connected layer with specified width and activation
-         * function. In dense layer each neuron is connected to all outputs from
-         * previous layer.
+         * Adds a fully connected layer with the given activation.
          *
-         * @param layerWidth width of the layer which corresponds to the number
-         * of outputs/neurons in this layer
-         * @param activationType type of activation function
-         * @return current builder instance
-         * @see FullyConnectedLayer
-         * @see ActivationType
+         * @param layerWidth the number of neurons
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder addFullyConnectedLayer(int layerWidth, ActivationType activationType) {
             FullyConnectedLayer layer = new FullyConnectedLayer(layerWidth, activationType);
@@ -159,13 +199,19 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds output layer to the neural network with specified width (number
-         * of outputs) and layer class.
+         * Adds an output layer of the given class, created with its
+         * {@code (int)} constructor. It must be the last layer.
          *
-         * @param layerWidth width of the layer which corresponds to number of
-         * network's outputs
-         * @param clazz class of the output layer
-         * @return builder instance
+         * <p>{@code OutputLayer.class} gives a {@code SIGMOID} output. Prefer
+         * {@link #addOutputLayer(int, ActivationType)}, which is explicit.
+         *
+         * @implNote If the class cannot be created, the error is only logged,
+         * and the network has no output layer.
+         *
+         * @param layerWidth the number of outputs
+         * @param clazz the output layer class, such as
+         *        {@code SoftmaxOutputLayer.class}
+         * @return this builder
          */
         public Builder addOutputLayer(int layerWidth, Class<? extends OutputLayer> clazz) { // ActivationType.SOFTMAX
             try {
@@ -180,14 +226,14 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds output layer to the neural network with specified width (number
-         * of outputs) and activation function type.
+         * Adds the output layer. It must be the last layer. With {@code
+         * SOFTMAX} it is a {@link SoftmaxOutputLayer}.
          *
-         * @param layerWidth width of the layer which corresponds to number of
-         * network's outputs
-         * @param activationType type of the activation function to use in
-         * output layer
-         * @return builder instance
+         * @param layerWidth the number of outputs: the number of classes, or 1
+         *        for a yes-or-no answer
+         * @param activationType {@code SOFTMAX} for one of several classes,
+         *        {@code SIGMOID} for yes or no
+         * @return this builder
          */
         public Builder addOutputLayer(int layerWidth, ActivationType activationType) {
             OutputLayer outputLayer = null;
@@ -205,15 +251,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with default 3x3 filter size and default
-         * activation function. Each channel(filter) is capable to learn to
-         * detect a specific patern of pixels in image.
+         * Adds a convolutional layer with 3 x 3 filters. The activation is the
+         * builder's default, {@code RELU}.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @return builder instance
-         * @see ConvolutionalLayer
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, Filters.ofSize(3), defaultActivationType);
@@ -222,18 +265,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with given activation function type and default
-         * 3x3 filter size. Each channel(filter) is capable to learn to detect a
-         * specific patern of pixels in image.
+         * Adds a convolutional layer with 3 x 3 filters.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @param activationType type of the activation function in the
-         * convolutional layer
-         * @return builder instance
-         * @see ConvolutionalLayer
-         * @see ActivationType
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, ActivationType activationType) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, Filters.ofSize(3), activationType);
@@ -242,17 +279,14 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with given filter size (same width and height) and
-         * default activation function. Each channel(filter) is capable to learn
-         * to detect a specific patern of pixels in image.
+         * Adds a convolutional layer with square filters. The activation is the
+         * builder's default, {@code RELU}.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @param filterSize size of the convolutional filter (same width and
-         * height)
-         * @return builder instance
-         * @see ConvolutionalLayer
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filterSize the width and height of each filter; use an odd
+         *        number
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, int filterSize) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, Filters.ofSize(filterSize), defaultActivationType);
@@ -261,20 +295,14 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with given filter size (same width and height) and
-         * given type of activation function. Each channel(filter) is capable to
-         * learn to detect a specific patern of pixels in image.
+         * Adds a convolutional layer with square filters.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @param filterSize size of the convolutional filter (same width and
-         * height)
-         * @param activationType type of the activation function in the
-         * convolutional layer
-         * @return builder instance
-         * @see ConvolutionalLayer
-         * @see ActivationType
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filterSize the width and height of each filter; use an odd
+         *        number
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, int filterSize, ActivationType activationType) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, Filters.ofSize(filterSize), activationType);
@@ -283,17 +311,14 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with given width and height of convolutional
-         * filter and default type of activation function. Each channel(filter)
-         * is capable to learn to detect a specific patern of pixels in image.
+         * Adds a convolutional layer. The activation is the builder's default,
+         * {@code RELU}.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @param filterWidth width of a convolutional filter
-         * @param filterHeight height of a convolutional filter
-         * @return builder instance
-         * @see ConvolutionalLayer
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filterWidth the width of each filter
+         * @param filterHeight the height of each filter
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, int filterWidth, int filterHeight) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, Filters.ofSize(filterWidth, filterHeight), defaultActivationType);
@@ -302,17 +327,13 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with given settings of a convolutional filter and
-         * default type of activation function. Each channel(filter) is capable
-         * to learn to detect a specific patern of pixels in image.
+         * Adds a convolutional layer. The activation is the builder's default,
+         * {@code RELU}.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @param filter settings of the convolutional filter(width, height,
-         * stride, padding)
-         * @return builder instance
-         * @see ConvolutionalLayer
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filter the filter size and stride
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, Filter filter) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, filter, defaultActivationType);
@@ -321,18 +342,15 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given width and height of
-         * convolutional filters, given number of channels(filters) and
-         * stride(filter step), and default type of activation function. Each
-         * channel(filter) is capable to learn to detect a specific patern of
-         * pixels in image.
+         * Adds a convolutional layer. The activation is the builder's default,
+         * {@code RELU}.
          *
-         * @param filterWidth width of a convolutional filter
-         * @param filterHeight height of a convolutional filter
-         * @param channelNum number of channels(filters)
-         * @param stride filter stride(step)
-         * @return builder instance
-         * @see ConvolutionalLayer
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filterWidth the width of each filter
+         * @param filterHeight the height of each filter
+         * @param stride how many pixels each filter moves per step
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, int filterWidth, int filterHeight, int stride) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, filterWidth, filterHeight, stride, defaultActivationType);
@@ -341,20 +359,13 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given number of
-         * channels(filters), with given settings of a convolutional filter and
-         * given type of activation function. Each channel(filter) is capable to
-         * learn to detect a specific patern of pixels in image.
+         * Adds a convolutional layer.
          *
-         * @param channelNum number of channels(filters) in the convolutional
-         * layer
-         * @param filter settings of the convolutional filter(width, height,
-         * stride, padding)
-         * @param activationType type of the activation function in the
-         * convolutional layer
-         * @return builder instance
-         * @see ConvolutionalLayer
-         * @see ActivationType
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filter the filter size and stride
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, Filter filter, ActivationType activationType) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, filter, activationType);
@@ -363,21 +374,15 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a convolutional layer with the given width and height of
-         * convolutional filters, given number of channels(filters) and
-         * stride(filter step), and given type of activation function. Each
-         * channel(filter) is capable to learn to detect a specific patern of
-         * pixels in image.
+         * Adds a convolutional layer.
          *
-         * @param filterWidth width of a convolutional filter
-         * @param filterHeight height of a convolutional filter
-         * @param channelNum number of channels(filters)
-         * @param stride filter stride(step)
-         * @param activationType type of the activation function in the
-         * convolutional layer
-         * @return builder instance
-         * @see ConvolutionalLayer
-         * @see ActivationType
+         * @param channelNum the number of filters, which is the number of
+         *        feature maps this layer outputs
+         * @param filterWidth the width of each filter
+         * @param filterHeight the height of each filter
+         * @param stride how many pixels each filter moves per step
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder addConvolutionalLayer(int channelNum, int filterWidth, int filterHeight, int stride, ActivationType activationType) {
             ConvolutionalLayer convolutionalLayer = new ConvolutionalLayer(channelNum, filterWidth, filterHeight, stride, activationType);
@@ -386,16 +391,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a max pooling layer with given filter size and stride(filter
-         * step). Max pooling layer comes after convolutional layer and reduces
-         * the dimensions of the input received from the previous layer.
-         * Typically filter sizes of 2 are used, which effectively halves the
-         * dimensions of the input from the previous layer.
+         * Adds a max pooling layer with square windows.
          *
-         * @param filterSize size of the max pooling filter(typically 2)
-         * @param stride filter step size - how many pixels will filter slide.
-         * Typically same as filter size for pooling layers.
-         * @return builder instance
+         * @param filterSize the width and height of each window
+         * @param stride how many pixels the window moves per step; 2 halves the
+         *        width and height
+         * @return this builder
          */
         public Builder addMaxPoolingLayer(int filterSize, int stride) {
             MaxPoolingLayer poolingLayer = new MaxPoolingLayer(filterSize, filterSize, stride);
@@ -403,6 +404,13 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
             return this;
         }
 
+        /**
+         * Adds a max pooling layer with square windows that don't overlap (the
+         * stride is the window size).
+         *
+         * @param filterSize the width and height of each window
+         * @return this builder
+         */
         public Builder addMaxPoolingLayer(int filterSize) {
             MaxPoolingLayer poolingLayer = new MaxPoolingLayer(Filters.ofSize(filterSize).stride(filterSize));
             neuralNet.addLayer(poolingLayer);
@@ -410,17 +418,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a max pooling layer with given filter size and stride(filter
-         * step).Max pooling layer comes after convolutional layer and reduces
-         * the dimensions of the input received from the previous
-         * layer.Typically filter sizes of 2 are used, which effectively halves
-         * the dimensions of the input from the previous layer.
+         * Adds a max pooling layer.
          *
-         * @param filterWidth pooling filter width
-         * @param filterHeight pooling filter height
-         * @param stride filter step size which is typically same as filter size
-         * for pooling layers.
-         * @return builder instance
+         * @param filterWidth the width of each window
+         * @param filterHeight the height of each window
+         * @param stride how many pixels the window moves per step
+         * @return this builder
          */
         public Builder addMaxPoolingLayer(int filterWidth, int filterHeight, int stride) {
             MaxPoolingLayer poolingLayer = new MaxPoolingLayer(filterWidth, filterHeight, stride);
@@ -429,15 +432,10 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a max pooling layer with the given filter settings.Max pooling
-         * layer comes after convolutional layer and reduces the dimensions of
-         * the input received from the previous layer. Typically filter sizes of
-         * 2 are used, which effectively halves the dimensions of the input from
-         * the previous layer.
+         * Adds a max pooling layer.
          *
-         * @param filter settings of the pooling filter(width, height, stride,
-         * padding)
-         * @return builder instance
+         * @param filter the window size and stride
+         * @return this builder
          */
         public Builder addMaxPoolingLayer(Filter filter) {
             MaxPoolingLayer poolingLayer = new MaxPoolingLayer(filter);
@@ -446,10 +444,10 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Adds a given layer to the network.
+         * Adds the given layer, such as a layer you wrote yourself.
          *
-         * @param layer
-         * @return builder instance
+         * @param layer the layer
+         * @return this builder
          */
         public Builder addLayer(AbstractLayer layer) {
             neuralNet.addLayer(layer);
@@ -457,12 +455,15 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Sets default type of the activation function to use for all hidden
-         * layers in the network.
+         * Sets the activation of every layer between the input and output
+         * layers, when {@code build()} is called.
          *
-         * @param activationType type of activation function
-         * @return instance of the current builder
-         * @see ActivationType
+         * @apiNote This overrides the activations given explicitly to
+         * {@code addConvolutionalLayer} or {@code addFullyConnectedLayer},
+         * unlike {@link FeedForwardNetwork.Builder#hiddenActivationFunction}.
+         *
+         * @param activationType the activation function
+         * @return this builder
          */
         public Builder hiddenActivationFunction(ActivationType activationType) {
             this.defaultActivationType = activationType;
@@ -481,12 +482,16 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
 //            return this;
 //        }
         /**
-         * Sets loss function to be used by created neural network. Loss
-         * function calculates the network's error during the training as a
-         * difference between actual and target output provided in training set.
+         * Sets the loss function. Call it after
+         * {@link #addOutputLayer(int, ActivationType)}. If it is never called,
+         * {@code build()} uses {@code CROSS_ENTROPY}.
          *
-         * @param lossType type of a loss function
-         * @return instance of the current builder
+         * @param lossType the kind of loss
+         * @return this builder
+         * @throws DeepNettsException if the loss is {@code CROSS_ENTROPY},
+         *        there
+         *         is one output, and its activation is not {@code SIGMOID}
+         * @throws NullPointerException if no output layer was added yet
          */
         public Builder lossFunction(LossType lossType) {
             LossFunction loss = null;
@@ -514,12 +519,14 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Initializes random number generator with the specified seed in order
-         * to get same random number sequences used for weights initialization.
-         * Specifying this value enables getting same/repeatable initialization.
+         * Sets the seed of the random numbers used to create the weights, so
+         * that every run starts from the same weights.
          *
-         * @param seed
-         * @return instance of the current builder
+         * @apiNote The seed is global: it applies to every network and layer
+         * created afterward, not only this one. Call it before {@code build}.
+         *
+         * @param seed the seed
+         * @return this builder
          */
         public Builder randomSeed(long seed) {
             RandomGenerator.getDefault().initSeed(seed);
@@ -527,11 +534,15 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         }
 
         /**
-         * Builds an instance of ConvolutionalNetwork with settings specified in
-         * this builder.
+         * Connects the layers, adds a flatten layer before the first fully
+         * connected layer, creates the weights and returns the network. Sets
+         * the loss to {@code CROSS_ENTROPY} if none was set.
          *
-         * @return an instance of the ConvolutionalNetwork created by this
-         * builder
+         * @return the network
+         * @throws DeepNettsException if no loss was set and the network has one
+         *         output whose activation is not {@code SIGMOID}; for
+         *        regression,
+         *         set {@code MEAN_SQUARED_ERROR} before calling this method
          */
         public ConvolutionalNetwork build() {
             // connect and init layers, weights, etc.
@@ -586,9 +597,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
     }
 
     /**
-     * Returns weights from all layers in this network as a list of tensors.
+     * Returns the weights of every layer, in layer order. For convolutional
+     * layers these are the filters.
      *
-     * @return all network's weights
+     * @return a new list with one entry per layer; the entries are the
+     *         layers' own tensors, and {@code null} for layers without
+     *         weights, such as max pooling
      */
     public List<TensorBase> getWeights() {
         List<TensorBase> weightsList = new ArrayList();
@@ -604,9 +618,14 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
     }
 
     /**
-     * Sets network's weights for all layers.
+     * Sets the weights of the convolutional, fully connected and output
+     * layers from text, one entry per layer with weights, in layer order.
      *
-     * @param weights List of weights for all layers.
+     * @implNote For convolutional layers this uses
+     * {@link ConvolutionalLayer#setFilters(String)}, which currently reads
+     * only one filter and then fails.
+     *
+     * @param weights the weights of each layer as comma-separated numbers
      */
     public void setWeights(List<String> weights) {
         int weightsIdx = 0;
@@ -624,10 +643,10 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
     }
 
     /**
-     * Returns delta weights for all layers. Delta weights are weight changes
-     * calculated during the training procedure. Useful for debugging
+     * Returns the weight changes from the last backward pass, one entry per
+     * layer. Useful for debugging.
      *
-     * @return
+     * @return a new list of the layers' own tensors
      */
     public List<TensorBase> getDeltaWeights() {
         List<TensorBase> weightsList = new ArrayList();
@@ -638,9 +657,10 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
     }
 
     /**
-     * Returns outputs of all layers. Useful for debugging
+     * Returns the outputs of every layer from the last forward pass. Useful
+     * for debugging, for example to look at feature maps.
      *
-     * @return
+     * @return a new list of the layers' own tensors
      */
     public List<TensorBase> getLayersOutputs() {
         List<TensorBase> outputsList = new ArrayList();
@@ -650,6 +670,12 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         return outputsList;
     }
     
+    /**
+     * Returns the gradients of every layer from the last backward pass.
+     * Useful for debugging.
+     *
+     * @return a new list of the layers' own tensors
+     */
     public List<TensorBase> getLayersGradients() {
         List<TensorBase> outputsList = new ArrayList();
         for (AbstractLayer layer : getLayers()) {

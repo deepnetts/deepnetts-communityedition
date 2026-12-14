@@ -42,20 +42,35 @@ import java.util.ArrayList;
 import java.util.concurrent.Callable;
 
 /**
- * Fully connected layer is used as a hidden layer in a neural network, and it
- * has a single row of units/nodes/neurons connected to all neurons in previous
- * and next layer. Previous layer can be input, fully connected, or flattened
- * layer, while next layer can be fully connected or output layer. This layer
- * calculates weighted sum of outputs from the previous layers (as matrix dot
- * product), and applies activation function to all that sum. Mathematical
- * formula is: Y = activation(W . X + B)
+ * A layer in which every neuron is connected to every output of the
+ * previous layer, also called a dense layer. It is the usual
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#hidden-layer">hidden layer</a> of a
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#feed-forward-network">feed-forward network</a>.
  *
- * where Y is output tensor (1D for single input or 2D for batch) W is a 2D
- * weights tensor X is input tensor (1D for single input or 2D for batch) B is a
- * 1D tensor of biases activation is an activation function
+ * <p>It computes {@code y = f(W x + b)}: the
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#weight">weights</a> {@code W} have one row per neuron and
+ * one column per input, {@code b} holds one
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#bias">bias</a> per neuron, and {@code f} is the activation
+ * function. For a batch, {@code x} and {@code y} are {@code Tensor2D}s
+ * with one column per sample.
  *
- * @see ActivationType
- * @see ActivationFunction
+ * <p>The previous layer must be an input layer with one-dimensional
+ * input, a fully connected, flatten or embedding layer. The next layer
+ * must be a fully connected or output layer. {@link #init()} checks both.
+ *
+ * <p>Example, a layer of 16 ReLU neurons after 4 inputs:
+ * <pre>{@code
+ * FeedForwardNetwork net = FeedForwardNetwork.builder()
+ *         .addInputLayer(4)
+ *         .addFullyConnectedLayer(16, ActivationType.RELU)
+ *         .addOutputLayer(1, ActivationType.SIGMOID)
+ *         .lossFunction(LossType.CROSS_ENTROPY)
+ *         .build();
+ * }</pre>
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#binary-classification">Developer guide: binary
+ *      classification</a>
+ * @since 4.0.0
  */
 public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D> { // input i output tenzor su uvek istih dimenzijaD
 
@@ -67,7 +82,19 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
     // inverted dropout notes
     // https://www.coursera.org/learn/deep-neural-network/lecture/eM33A/dropout-regularization
     // https://machinelearning.wtf/terms/inverted-dropout/    
+    /**
+     * Whether dropout is applied in training mode. Set by
+     * {@link #setDropout(float)}.
+     *
+     * @serial
+     */
     private boolean useDropout = false; //experimental ali deluje da radi!
+    /**
+     * The dropout rate: the probability that an output is set to 0 in
+     * training mode. The default is 0.2.
+     *
+     * @serial
+     */
     private float dropout = 0.2f;   // dropout probability
     private transient TensorBase dropouts;
 
@@ -77,11 +104,11 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
     private transient ArrayList<Callable<Void>> backwardTasks;
 
     /**
-     * Creates an instance of fully connected layer with specified number of
-     * neurons and ReLU activation function.
-     *
-     * @param layerSize a number of neurons in this layer / layer size (same as
-     * number of outputs)
+     * Creates a fully connected layer with ReLU activation.
+     * 
+     * @param layerSize the number of neurons, which is also the number of
+     *        outputs
+     * @throws DeepNettsException if {@code layerSize} is not positive
      */
     public FullyConnectedLayer(int layerSize) {
         super(ActivationType.RELU);
@@ -97,12 +124,12 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
     }
 
     /**
-     * Creates an instance of a fully connected layer with specified width
-     * (number of neurons) and activation function type.
-     *
-     * @param layerSize layer size / number of neurons in this layer
-     * @param actType activation function type to use in this layer
-     * @see ActivationFunctions
+     * Creates a fully connected layer with the given activation function.
+     * 
+     * @param layerSize the number of neurons, which is also the number of
+     *        outputs
+     * @param actType the activation function of the neurons
+     * @throws DeepNettsException if {@code layerSize} is not positive
      */
     public FullyConnectedLayer(int layerSize, ActivationType actType) {
         super(actType);
@@ -118,10 +145,17 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
     }
 
     /**
-     * Creates all internal data structures: inputs, weights, biases, outputs,
-     * deltas, deltaWeights, deltaBiases prevDeltaWeights, prevDeltaBiases. Init
-     * weights and biases. This method is called from network builder during
-     * initialization
+     * Checks the previous and next layers, and creates the outputs, deltas,
+     * weights and biases.
+     * 
+     * <p>For ReLU and leaky ReLU, the weights get He initialization (normal
+     * distribution, standard deviation {@code sqrt(2 / inputs)}) and the biases
+     * are 0.1. For other activation functions, the weights get Xavier
+     * initialization (uniform in {@code +-sqrt(6 / (inputs + outputs))}) and
+     * the biases are random around 0.1. The optimizer is set to SGD.
+     * 
+     * @throws DeepNettsException if the previous or next layer is not one of
+     *         the types listed in the class description
      */
     @Override
     public void init() {
@@ -225,6 +259,10 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
         initTransientFields();
     }
 
+    /**
+     * Chooses the single-threaded or multithreaded implementation, depending
+     * on {@link deepnetts.core.DeepNetts#getMaxThreads()} and on batch mode.
+     */
     @Override
     public void initTransientFields() {
         //numThreads = getNumThreads(weights.numElements());
@@ -285,6 +323,17 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
         }
     }
 
+    /**
+     * Computes {@code f(W x + b)} for the outputs of the previous layer. In
+     * {@linkplain Mode#TRAIN training mode} with dropout enabled, it then
+     * applies dropout to the outputs.
+     * 
+     * @implNote Dropout does not scale the kept outputs by
+     * {@code 1 / (1 - dropout)}, as inverted dropout does, but by
+     * {@code 1 / (1 - p)}, where {@code p} is a new random number for each
+     * output. The outputs are therefore larger on average, and some are much
+     * larger.
+     */
     @Override
     public void forward() {
 
@@ -543,6 +592,14 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
     }
 
     // En-1 = WnT * En   transponuj matricu tezina i pomnozi sa gresama i deltama funkcija izvoda - to je za backward
+    /**
+     * Computes the deltas of this layer from the weights and deltas of the
+     * next layer, and the weight and bias changes.
+     * 
+     * @implNote If this layer is not {@linkplain #isTrainable() trainable},
+     * this method returns at once, without computing the deltas. Layers
+     * before it then receive outdated deltas and stop learning too.
+     */
     @Override
     public void backward() {
 
@@ -884,6 +941,11 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * 
+     * <p>In batch mode, it then resets the weight and bias changes to 0.
+     */
     @Override
     public void applyWeightChanges() {
         if (!isTrainable()) {
@@ -918,15 +980,35 @@ public class FullyConnectedLayer extends AbstractLayer<TensorBase, TensorBase, T
 
     }
 
+    /**
+     * Returns the dropout rate.
+     * 
+     * @return the probability that an output is dropped in training mode
+     */
     public float getDropout() {
         return dropout;
     }
 
+    /**
+     * Sets the dropout rate, and enables dropout. Dropout sets each output
+     * to 0 with the given probability, in training mode only, which reduces
+     * <a href="https://www.deepnetts.com/cookbook/glossary/#overfitting">overfitting</a>.
+     * 
+     * @param dropout the probability of dropping an output; must be at
+     *        least 0 and less than 1, otherwise the result is unspecified
+     * @implNote Dropout stays enabled even if {@code dropout} is 0.
+     */
     public void setDropout(float dropout) {
         this.dropout = dropout;
         this.useDropout = true;
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Fully Connected Layer { width:16 activation:RELU}}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "Fully Connected Layer { width:" + width + " activation:" + activationType.name() + "}";

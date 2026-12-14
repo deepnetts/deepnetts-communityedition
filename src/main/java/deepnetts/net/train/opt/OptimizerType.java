@@ -22,19 +22,38 @@
 package deepnetts.net.train.opt;
 
 /**
- * Supported types of optimization methods used by back-propagation training algorithm.
+ * The optimizers the trainer can use. Pass one to
+ * {@link deepnetts.net.train.BackpropagationTrainer#setOptimizer}.
  *
- * For more info see: http://ruder.io/optimizing-gradient-descent/index.html
+ * @see Optimizer
+ * @since 4.0.0
  */
 public enum OptimizerType {
 
     /**
-     * Stochastic Gradient Descent, a basic type of neural network optimization algorithm.
+     * Stochastic gradient descent, implemented by {@link SgdOptimizer}. The
+     * default.
      */
     SGD,
+    /**
+     * Gradient descent with momentum, implemented by
+     * {@link MomentumOptimizer}.
+     */
     MOMENTUM,
+    /**
+     * AdaGrad, implemented by {@link AdaGradOptimizer}.
+     */
     ADAGRAD,
+    /**
+     * RMSprop, implemented by {@link RmsPropOptimizer}.
+     */
     RMSPROP,
+    /**
+     * AdaDelta, implemented by {@link AdaDeltaOptimizer}. Experimental.
+     */
     ADADELTA,
+    /**
+     * Adam, implemented by {@link AdamOptimizer}.
+     */
     ADAM; // TODO: NESTEROV, NEWTON
 }

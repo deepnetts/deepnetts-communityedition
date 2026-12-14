@@ -31,8 +31,12 @@ import java.util.logging.Logger;
 import javax.imageio.ImageIO;
 
 /**
+ * Developer script: scales every image in a folder to 64 &times; 64
+ * pixels and writes an index file.
  *
-
+ * @apiNote A developer script: its folders are fixed in the code, so it
+ *          only runs on the author's machine. Use it as an example.
+ * @since 4.0.0
  */
 public class RunScaleImages {
 
@@ -44,6 +48,9 @@ public class RunScaleImages {
         targetHeight=64;
 
     // ovo treba da radi bez ucitavanja celog direktorijuma nego protocno
+    /**
+     * Processes the images. Errors are logged, not thrown.
+     */
     public void run() {
         try {
             HashMap<File, BufferedImage> images = ImageUtils.loadFileImageMapFromDirectory(new File(sourcePath)); // da ne ucitava nista sto nije png, jpg i jpeg
@@ -68,6 +75,11 @@ public class RunScaleImages {
     }
 
 
+    /**
+     * Runs the script.
+     *
+     * @param args not used
+     */
     public static void main(String[] args) {
         RunScaleImages demo = new RunScaleImages();
         demo.run();

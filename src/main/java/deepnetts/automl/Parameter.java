@@ -4,9 +4,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A single parameter with name and all possible values to try.
- * 
- * @param <T> Type of parameter values
+ * A hyperparameter name with the values to try.
+ *
+ * @param <T> the type of the values
+ * @since 4.0.0
  */
 public final class Parameter<T> {
     
@@ -22,28 +23,41 @@ public final class Parameter<T> {
     // range of parameters is always pre generated as listof possible values
 
     
+    /**
+     * Creates a parameter. The list is used as it is, not copied.
+     *
+     * @param name the name
+     * @param values the values to try
+     */
     public Parameter(String name, List<T> values) {
         this.name = name;
         this.values = values;
     }
     
  
+    /**
+     * Returns the name.
+     *
+     * @return the name
+     */
     public String getName() {
         return name; 
     }
     
     /**
-     * Returns the list of possible values for this parameter
-     * 
-     * @return 
+     * Returns the values to try.
+     *
+     * @return the values
      */
     public List<T> getValues() {
         return values;
     }
     
     /**
-     * If it does not hold list but a single value
-     * @return 
+     * Returns the first value; used when the parameter holds one value.
+     *
+     * @return the first value
+     * @throws IndexOutOfBoundsException if there are no values
      */
     public T getValue() {
         return values.get(0);
@@ -78,6 +92,12 @@ public final class Parameter<T> {
         return true;
     }
 
+    /**
+     * Returns the name and the first value, for example
+     * {@code "learningRate:0.01"}.
+     *
+     * @return the name and the first value
+     */
     @Override
     public String toString() {
         return name + ":" + values.get(0);

@@ -4,17 +4,38 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Class labels with the probability a classifier gave each one.
+ *
+ * @since 4.0.0
+ */
 public final class LabelProbabilities {
     private final Map<String, Float> map; // ovo je za sve moguce klase direktno sa izlaza mreze
 
+    /**
+     * Creates the result. The map is used as it is, not copied.
+     *
+     * @param map the probability of each label
+     */
     public LabelProbabilities(Map<String, Float> map) {
         this.map = map;
     }
           
+    /**
+     * Returns the probability of a label.
+     *
+     * @param label the label
+     * @return the probability, or {@code null} for an unknown label
+     */
     public Float getProbabilityOf(String label) {
         return map.get(label);
     }
     
+    /**
+     * Returns the labels, in no particular order.
+     *
+     * @return a new list
+     */
     public List<String> getLabels() {
         return new ArrayList<>(map.keySet());
     }

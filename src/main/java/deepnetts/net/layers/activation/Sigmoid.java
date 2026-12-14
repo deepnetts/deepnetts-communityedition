@@ -7,12 +7,21 @@ import deepnetts.tensor.Tensor4D;
 import java.io.Serializable;
 
 /**
- * Sigmoid activation function
+ * The sigmoid (logistic) function: {@code y = 1 / (1 + exp(-x))}, which
+ * squashes any input into the range 0 to 1. Its derivative is
+ * {@code y * (1 - y)}.
  *
- * @see
- * <a href=" https://en.wikipedia.org/wiki/Sigmoid_function">Sigmoid_function on
- * Wikipedia</a>
- * @author Zoran Sevarac
+ * <p>Use it in the output layer for binary classification, where the output
+ * is read as the probability of the positive class.
+ *
+ * <p>For inputs far from 0, the output is close to 0 or 1 and the derivative
+ * is close to 0, so training slows down. This is why hidden layers usually
+ * use {@link Relu} instead.
+ *
+ * @see ActivationType#SIGMOID
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#sigmoid">Sigmoid (glossary)</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#vanishing-gradient">Vanishing gradient (glossary)</a>
+ * @since 4.0.0
  */
 public final class Sigmoid implements ActivationFunction, Serializable {
 // 	https://shaktiwadekar.medium.com/how-to-avoid-numerical-overflow-in-sigmoid-function-numerically-stable-sigmoid-function-5298b14720f6
@@ -27,6 +36,12 @@ public final class Sigmoid implements ActivationFunction, Serializable {
         if x >104 onda e^-x=0 
         if x < -88 then e^-x = infinity // ova mi je problematicna
      */
+    /**
+     * Returns {@code 1 / (1 + exp(-x))}.
+     *
+     * @param x the input
+     * @return the output, from 0 to 1
+     */
     @Override
     public float getValue(final float x) {
         //if (x < -88) return 0.9999f;
@@ -35,6 +50,12 @@ public final class Sigmoid implements ActivationFunction, Serializable {
         return 1 / (1 + (float) Math.exp(-x));
     }
 
+    /**
+     * Returns {@code y * (1 - y)}, which is at most 0.25.
+     *
+     * @param y the output of this function
+     * @return the derivative
+     */
     @Override
     public float getPrime(final float y) {
         return y * (1 - y);
@@ -62,6 +83,18 @@ public final class Sigmoid implements ActivationFunction, Serializable {
         }
     }
 
+    /**
+     * Applies this function, in place, to the elements of the given tensor from
+     * index {@code from}, inclusive, to index {@code to}, exclusive.
+     *
+     * @implNote If {@link deepnetts.core.DeepNetts#useVectorAPI()} returns
+     * {@code true}, this method does nothing, and neither does
+     * {@link #accept(Tensor)}.
+     *
+     * @param tensor the tensor to change
+     * @param from the index of the first element to change
+     * @param to the index after the last element to change
+     */
     @Override
     public void apply(Tensor tensor, int from, int to) { // ovde je problem kada se paralelizuju trebao bih da imam from to idx, ili da ide posle kad zavrse threadovi da cekaju
 

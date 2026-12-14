@@ -29,67 +29,146 @@ import java.util.List;
 import java.util.concurrent.Callable;
 
 /**
- * Convolutional layer performs image convolution operation on outputs of a
- * previous layer using filters. This filtering operation is similar like
- * applying image filters in photoshop, but this filters can also be trained to
- * learn image features of interest.
+ * A layer that slides small trainable filters over its input to detect
+ * local patterns, such as edges in an image. Each filter produces one
+ * output channel, called a feature map.
  *
- * Layer include parameters: filter's width, heigh Number of filters / depth
- * Step when applying filters : stride Padding, which is an image border to keep
- * the size of image and avoid information loss padding Stride defaults to 1
+ * <p>The filters are a {@code Tensor4D} of shape
+ * {@code (filters, inputChannels, filterHeight, filterWidth)}: each filter
+ * looks at all channels of the input. Each output value is a filter's
+ * weighted sum over one input window, plus the filter's bias, passed
+ * through the activation function.
  *
+ * <p>The input is padded with zeros by {@code (filterWidth - 1) / 2} on
+ * each side, so with stride 1 the output has the same width and height as
+ * the input. With stride {@code s}, the output size is the input size
+ * divided by {@code s}, rounded down. The previous layer must be an input,
+ * convolutional or max pooling layer.
+ *
+ * <p>Example, 8 filters of size 3 x 3 on a 28 x 28 grayscale image, which
+ * gives outputs of shape {@code (8, 28, 28)}:
+ * <pre>{@code
+ * ConvolutionalNetwork net = ConvolutionalNetwork.builder()
+ *         .addInputLayer(28, 28, 1)
+ *         .addConvolutionalLayer(8, Filters.ofSize(3), ActivationType.RELU)
+ *         .addMaxPoolingLayer(2, 2)
+ *         .addFullyConnectedLayer(16)
+ *         .addOutputLayer(10, ActivationType.SOFTMAX)
+ *         .build();
+ * }</pre>
+ *
+ * @implNote The padding of a {@link Filter} is ignored; the padding is
+ * always {@code (filterWidth - 1) / 2}, so use odd filter sizes.
+ * @see <a href="https://www.deepnetts.com/cookbook/lectures/06-convolutional-neural-networks/#convolution-and-feature-maps">
+ *      Lecture: convolution and feature maps</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#convolutional-neural-network">Developer guide:
+ *      convolutional neural network</a>
+ * @since 4.0.0
  */
 public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBase, Tensor4D> {
 
     private static final long serialVersionUID = -3972836675081087082L;
 
     /**
-     * Convolutional filters. Filters are stored as tensors.
+     * The filters, also returned by {@link #getWeights()}.
+     *
+     * @serial
      */
     Tensor4D filters;
 
     /**
-     * Convolutional filter width (columns)
+     * The width of each filter, in columns.
+     *
+     * @serial
      */
     final int filterWidth;
 
     /**
-     * Filter height (rows)
+     * The height of each filter, in rows.
+     *
+     * @serial
      */
     final int filterHeight;
 
     /**
-     * Filter depth, corresponds to number of channels in previous layer.
+     * The depth of each filter: the number of channels of the previous
+     * layer. Set by {@link #init()}.
+     *
+     * @serial
      */
     int filterDepth; // initialized when building network
 
     // final int filterRadius;
+    /**
+     * The number of filter groups. Both the input and output channels must
+     * be divisible by it.
+     *
+     * @serial
+     */
     int filterGroups = 1; // 2
+    /**
+     * The number of input channels per filter group.
+     *
+     * @serial
+     */
     int inGroupSize = -1;
+    /**
+     * The number of output channels per filter group.
+     *
+     * @serial
+     */
     int outGroupSize = -1;
 
     /**
-     * Convolution step, 1 by default. Number of steps convolutional filter is
-     * moved during convolution. Commonly used values 1, 2, rarely 3
+     * The step by which the filters move, 1 by default.
+     *
+     * @serial
      */
     int stride = 1;
 
     /**
-     * Border padding filled with zeros (0, 1 or 2) Usually half of the filter
-     * size
+     * The zero padding on each side, {@code (filterWidth - 1) / 2}. Set by
+     * {@link #init()}.
+     *
+     * @serial
      */
     int padding = 0;
 
+    /**
+     * The column of the filter center, {@code (filterWidth - 1) / 2}.
+     *
+     * @serial
+     */
     int fCenterX; //  padding = (kernel-1)/2
+    /**
+     * The row of the filter center, {@code (filterHeight - 1) / 2}.
+     *
+     * @serial
+     */
     int fCenterY;
 
+    /**
+     * Not used.
+     *
+     * @serial
+     */
     int[][][][] maxIdx;
+    /**
+     * Not used.
+     *
+     * @serial
+     */
     int[][][][][] maxIdxBatch;
 
     private transient List<Callable<Void>> forwardTasks;
     private transient List<Callable<Void>> backwardFromPoolingTasks;
     private transient List<Callable<Void>> backwardFromConvolutionalTasks;
     private transient List<Callable<Void>> backwardFromFlattenTasks;
+    /**
+     * Whether this layer uses more than one thread.
+     *
+     * @serial
+     */
     private boolean multithreaded = false;
 
 //    private transient Forward forwardComputation;
@@ -98,15 +177,12 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
     private static final Logger LOG = Logger.getLogger(DeepNetts.class.getName());
 
     /**
-     * Create a new instance of convolutional layer with specified number of
-     * channels filter size, default padding (filter-1)/2, and default stride
-     * stride value 1, and specified number of channels. Uses Linear activation
-     * function by default.
-     *
-     * @param channels number of channels which corresponds to the number of
-     * image pixel feature that you want to learn and detect
-     * @param filterWidth
-     * @param filterHeight
+     * Creates a convolutional layer with stride 1 and linear activation.
+     * 
+     * @param channels the number of filters, which is also the number of
+     *        output channels
+     * @param filterWidth the width of each filter
+     * @param filterHeight the height of each filter
      */
     public ConvolutionalLayer(int channels, int filterWidth, int filterHeight) {
         // sve mora da bude pozitivno. filteri motaju da budu  neparni - validacija
@@ -120,6 +196,13 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
         this.stride = 1;
     }
 
+    /**
+     * Creates a convolutional layer with linear activation.
+     * 
+     * @param channels the number of filters, which is also the number of
+     *        output channels
+     * @param filter the size, stride and groups of the filters
+     */
     public ConvolutionalLayer(int channels, Filter filter) {
         super(ActivationType.LINEAR);
         // sve mora da bude pozitivno. filteri motaju da budu  neparni - validacija
@@ -131,6 +214,14 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
         this.stride = filter.getStride();
     }
 
+    /**
+     * Creates a convolutional layer.
+     * 
+     * @param channels the number of filters, which is also the number of
+     *        output channels
+     * @param filter the size, stride and groups of the filters
+     * @param activationType the activation function
+     */
     public ConvolutionalLayer(int channels, Filter filter, ActivationType activationType) {
         super(activationType);
         this.filterWidth = filter.getWidth();
@@ -141,6 +232,16 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
         this.stride = filter.getStride();
     }
 
+    /**
+     * Creates a convolutional layer.
+     * 
+     * @param channels the number of filters, which is also the number of
+     *        output channels
+     * @param filterWidth the width of each filter
+     * @param filterHeight the height of each filter
+     * @param stride the step by which the filters move
+     * @param activationType the activation function
+     */
     public ConvolutionalLayer(int channels, int filterWidth, int filterHeight, int stride, ActivationType activationType) {
         super(activationType);
         this.filterWidth = filterWidth;
@@ -151,10 +252,15 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
     }
 
     /**
-     * Initialize dimensions, create output tensors, filters/weights, biases and
-     * all internal structures etc.
-     *
-     * Assumes that prevLayer is set in network builder
+     * Checks the previous layer, computes the output size, and creates the
+     * outputs, deltas, filters and biases. The filters are random, uniform in
+     * {@code +-1 / sqrt(filterWidth * filterHeight * inputChannels)}. The
+     * biases are 0.1 for ReLU, and random around 0.1 otherwise. The optimizer
+     * is set to SGD.
+     * 
+     * @throws DeepNettsException if the previous layer is not an input,
+     *         convolutional or max pooling layer, or if the input or output
+     *         channels are not divisible by the number of filter groups
      */
     @Override
     public void init() {
@@ -233,6 +339,11 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
         initTransientFields();
     }
 
+    /**
+     * Chooses the single-threaded or multithreaded implementation, depending
+     * on {@link deepnetts.core.DeepNetts#getMaxThreads()}, the number of
+     * filters and batch mode.
+     */
     @Override
     public void initTransientFields() {
         int threadCount = Math.min(DeepNetts.getInstance().getMaxThreads(), depth); // ovo zameni 
@@ -290,16 +401,8 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
     }
 
     /**
-     * Forward pass for convolutional layer. Performs convolution operation on
-     * inputs (output from previous layer) using filters in this layer, on all
-     * channels. Each channel from prev layer has its own filter (3D filter),
-     * and every channel in this layer has its 3D filter used to scan all
-     * channels in prev layer.
-     *
-     * Previous layers can be: Input, MaxPooling or Convolutional.
-     *
-     * For more about convolution see
-     * http://www.songho.ca/dsp/convolution/convolution.html
+     * Applies every filter to the outputs of the previous layer, adds the
+     * biases and applies the activation function.
      */
     @Override
     public void forward() {
@@ -723,10 +826,30 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
         return filterOut;
     }
 
+    /**
+     * Whether the forward pass uses the filter cache.
+     *
+     * @serial
+     */
     boolean useConvCache = true;
+    /**
+     * Whether the filter cache was created.
+     *
+     * @serial
+     */
     boolean filterCacheCreated = false;
+    /**
+     * The filters copied into one array per output channel, for a faster
+     * forward pass. Created by {@link #createFilterCache()}.
+     *
+     * @serial
+     */
     float[][] filterCache;
 
+    /**
+     * Copies the filters into the filter cache, one array per output channel.
+     * Call it again after the filters change.
+     */
     public void createFilterCache() {
 
         if (filterCache == null) {
@@ -940,17 +1063,13 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
     }
 
     /**
-     * Backward pass for convolutional layer tweaks the weights in filters.
-     *
-     * Next layer can be: FC, MaxPooling, Conv, (output same as FC), 1D or 3D
-     * Prev layer can: Input, pool, conv, all 2D or 3D - all can be as
-     * generalized 3D
-     *
-     * U 2 koraka:
-     *
-     * 1. povuci delte iz sledeceg lejera, i izracunaj tezinsku sumu delta za
-     * sve neurone/outpute u ovom sloju 2. izracunaj promene tezina za sve veze
-     * iz prethodnog lejera za svaki neuron/output u ovom sloju
+     * Computes the deltas of this layer from the next layer, and the filter
+     * and bias changes.
+     * 
+     * @throws DeepNettsException if the next layer is not a flatten, max
+     *         pooling or convolutional layer
+     * @implNote If this layer is not {@linkplain #isTrainable() trainable},
+     * this method returns at once, without computing the deltas.
      */
     @Override
     public void backward() {
@@ -1335,7 +1454,9 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
     }
 
     /**
-     * Apply weight changes calculated in backward pass
+     * {@inheritDoc}
+     * 
+     * <p>In batch mode, it then resets the filter and bias changes to 0.
      */
     @Override
     public void applyWeightChanges() {
@@ -1374,25 +1495,56 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
         
     }
 
+    /**
+     * Returns the filters. Same as {@link #getWeights()}.
+     * 
+     * @return the filters, of shape
+     *         {@code (filters, inputChannels, filterHeight, filterWidth)}
+     */
     public TensorBase getFilters() {
         return filters;
     }
 
+    /**
+     * Returns the filters.
+     * 
+     * @return the filters, of shape
+     *         {@code (filters, inputChannels, filterHeight, filterWidth)}
+     */
     @Override
     public Tensor4D getWeights() {
         return filters;
     }
 
+    /**
+     * Sets the filters. Same as {@link #setFilters(Tensor4D)}.
+     * 
+     * @param weights the new filters, used and not copied
+     */
     @Override
     public void setWeights(Tensor4D weights) {
         setFilters(weights);
     }
 
+    /**
+     * Sets the filters.
+     * 
+     * @param filters the new filters, used and not copied; must have the shape
+     *        of {@link #getFilters()}, otherwise the result is unspecified
+     */
     public void setFilters(Tensor4D filters) {
         this.filters = filters;
         this.weights = filters;
     }
 
+    /**
+     * Sets the filters from comma-separated values.
+     * 
+     * @param filtersStr the values, separated by commas
+     * @implNote Only the first {@code filterWidth * filterHeight * filterDepth}
+     * values are read, which is one filter. Unless the layer has exactly one
+     * filter, the method then fails with a {@code DeepNettsException}.
+     */
     public void setFilters(String filtersStr) {
         int filterSize = filterWidth * filterHeight * filterDepth;
 
@@ -1406,26 +1558,58 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
 
     }
 
+    /**
+     * Returns the width of each filter.
+     * 
+     * @return the filter width
+     */
     public int getFilterWidth() {
         return filterWidth;
     }
 
+    /**
+     * Returns the height of each filter.
+     * 
+     * @return the filter height
+     */
     public int getFilterHeight() {
         return filterHeight;
     }
 
+    /**
+     * Returns the depth of each filter: the number of channels of the
+     * previous layer.
+     * 
+     * @return the filter depth, or 0 before {@link #init()}
+     */
     public int getFilterDepth() {
         return filterDepth;
     }
 
+    /**
+     * Returns the step by which the filters move.
+     * 
+     * @return the stride
+     */
     public int getStride() {
         return stride;
     }
 
+    /**
+     * Returns the zero padding added on each side of the input.
+     * 
+     * @return the padding, or 0 before {@link #init()}
+     */
     public int getPadding() {
         return padding;
     }
 
+    /**
+     * Returns the filter changes from the last backward pass. Same as
+     * {@link #getDeltaWeights()}.
+     * 
+     * @return the filter changes
+     */
     public TensorBase getFilterDeltaWeights() {
         return deltaWeights;
     }
@@ -1467,10 +1651,24 @@ public final class ConvolutionalLayer extends AbstractLayer<TensorBase, TensorBa
     }
 
     //public void init()
+    /**
+     * Reads this layer with the default serialization.
+     *
+     * @param ois the stream to read from
+     * @throws ClassNotFoundException if a class of a field is not found
+     * @throws IOException if reading fails
+     */
     private void readObject(ObjectInputStream ois) throws ClassNotFoundException, IOException {
         ois.defaultReadObject();
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Convolutional Layer { filter width:3, filter height: 3,
+     * channels: 8, stride: 1, activation: RELU}}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "Convolutional Layer { filter width:" + filterWidth + ", filter height: " + filterHeight + ", channels: " + depth + ", stride: " + stride + ", activation: " + activationType.name() + "}";

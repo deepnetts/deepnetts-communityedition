@@ -10,28 +10,63 @@ import java.util.function.Function;
 
 
 /**
- * The base call for multidimensional array/tensors. It us used as a basic data
- * structure for storing inputs, outputs and internal parameters(weights) of the
- * deep learning model. Provides common arithmetic operations on tensors, and
- * interface to accelerator devices like GPU.
+ * The base class for all tensors: it stores the values and implements the
+ * operations that do not depend on rank. These methods treat the values as
+ * one list of numbers, so they work the same way for a vector, a matrix or a
+ * 4D tensor.
+ *
+ * <p>Unless its description says otherwise, an arithmetic method changes
+ * this tensor rather than creating a new one, which avoids allocating memory
+ * on every training step. Methods that return {@code this} can be chained:
+ *
+ * <pre>{@code
+ * Tensor1D t = new Tensor1D(1f, 2f, 3f);
+ * t.multiply(2).add(1);   // t is now [3, 5, 7]
+ * }</pre>
+ *
+ * <p>Methods whose name ends in {@code Into}, and methods with a
+ * {@code result} parameter, leave this tensor unchanged and write into
+ * {@code result} instead.
+ *
+ * <p>Methods that combine two tensors work element by element, without
+ * broadcasting: both tensors must have the same shape. A few methods throw an
+ * exception if they don't; for the others, the result is unspecified.
+ *
+ * <p>This class is not thread-safe.
+ *
+ * @see Tensor
+ * @see Tensors
+ * @since 4.0.0
  */
 public class TensorBase implements Tensor, Serializable {
 
     private static final long serialVersionUID = 9123299065043860349L;
  //   protected static final TensorVectorizationProvider vectorizationImpl;//= TensorVectorizationService.defaultProvider();
 
-    protected Shape shape; 
+    /**
+     * The shape of this tensor.
+     *
+     * @serial
+     */
+    protected Shape shape;
+
+    /**
+     * The number of dimensions of this tensor; equal to
+     * {@code shape.numDimensions()}.
+     *
+     * @serial
+     */
     protected int numDimensions;
     // Layout
 
     // NCHW layout depth == channels , fourth == batch, cols == width, rows = height
     // private final int[] shape = new int[4]; // dimensions
     /*
-    0: N batch idx 
+    0: N batch idx
     1: C channel/depth
     2: H rows
     3: W cols
-    
+
     dodaj layout i metode koje u zavisnosti od layouta vracaju eleente iz shape niza
      */
     // dimensions = shape.length;
@@ -42,8 +77,12 @@ public class TensorBase implements Tensor, Serializable {
     // good explanation and formulas for indexing
     // https://docs.scipy.org/doc/numpy/reference/arrays.ndarray.html
     /**
-     * Values stored in this tensor make it final , only input layer and tests
-     * sets values
+     * The values of this tensor, in the order described in the
+     * {@linkplain deepnetts.tensor package description}. Subclasses must set
+     * this array in their constructors, with a length equal to the product of
+     * the dimensions in {@link #shape}.
+     *
+     * @serial
      */
     protected float values[]; // todo: use ByteBuffer instead of array in order to avoid range checking
 
@@ -51,11 +90,29 @@ public class TensorBase implements Tensor, Serializable {
 //    protected TensorBase() {
 //
 //    }
+    /**
+     * Creates a tensor with the given shape and no values array. The
+     * subclass constructor that calls this must then set {@link #values}.
+     *
+     * @param shape the shape of the tensor
+     */
     protected TensorBase(Shape shape) {
         this.shape = shape;
         this.numDimensions = shape.numDimensions();
     }
 
+    /**
+     * Creates a tensor with the given shape that uses the given array for its
+     * values. The array is not copied, so later changes to it change the
+     * tensor.
+     *
+     * <p>The length of {@code values} must equal the product of all
+     * dimensions in {@code shape}; otherwise the result is unspecified.
+     *
+     * @param shape the shape of the tensor
+     * @param values the values of the tensor, in the order described in the
+     *        {@linkplain deepnetts.tensor package description}
+     */
     public TensorBase(Shape shape, final float... values) {
         // @layoutfix: ovo bi trebalo prilagoditi za NCHW layout
 //        this.rows = shape.getDim(Shape.ROW_IDX);    // ovo bi bbio H odnosni 2 dimenzija
@@ -68,9 +125,11 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Public deep copy / clone constructor.
+     * Creates a deep copy of the given tensor. The new tensor has its own
+     * copy of the shape and of the values, so changing one tensor does not
+     * change the other.
      *
-     * @param t
+     * @param t the tensor to copy
      */
     protected TensorBase(TensorBase t) {
         this.shape = (Shape) t.shape.clone();
@@ -80,6 +139,16 @@ public class TensorBase implements Tensor, Serializable {
         System.arraycopy(t.values, 0, values, 0, t.values.length);
     }
 
+    /**
+     * Returns a deep copy of this tensor.
+     *
+     * <p>Subclasses that do not override this method, such as
+     * {@code Tensor3D} and {@code Tensor4D}, return a plain
+     * {@code TensorBase} rather than an instance of their own class. To copy
+     * a tensor and keep its class, use {@link #copy()}.
+     *
+     * @return a new tensor with the same shape and values
+     */
     @Override
     public Object clone() {
         return new TensorBase(this);
@@ -94,12 +163,25 @@ public class TensorBase implements Tensor, Serializable {
 //        final int idx = idxs[0] * shape[1] * shape[2] * shape[3] + idxs[1] * shape[2] * shape[3] + idxs[2] * shape[3] + idxs[3];
 //        return values[idx];
 //    }
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final float[] getValues() {
         return values;
     }
 
     // ovu metodu vremenom izbaciti
+    /**
+     * Makes this tensor use the given array for its values. The array is not
+     * copied: this tensor and the caller share it from now on. To copy values
+     * into the existing array instead, use {@link #copyFrom(float[])}.
+     *
+     * @param values the new values, in the order described in the
+     *        {@linkplain deepnetts.tensor package description}
+     * @throws DeepNettsException if the length of {@code values} differs
+     *         from {@link #numElements()}
+     */
     public final void setValues(final float... values) {
         if (values.length != this.values.length) {
             throw new DeepNettsException("Arrays are not of same size!");
@@ -108,6 +190,16 @@ public class TensorBase implements Tensor, Serializable {
         this.values = values;
     }
 
+    /**
+     * Copies the values of the given array into this tensor. Unlike
+     * {@link #setValues(float...)}, this tensor keeps its own array, so later
+     * changes to {@code src} do not affect it.
+     *
+     * @param src the values to copy, in the order described in the
+     *        {@linkplain deepnetts.tensor package description}
+     * @throws DeepNettsException if the length of {@code src} differs from
+     *         {@link #numElements()}
+     */
     public final void copyFrom(final float[] src) {
         if (src.length != this.values.length) {
             throw new DeepNettsException("Arrays are not of same size!");
@@ -116,43 +208,59 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Copies values from specified tensor
-     * @param src 
+     * Copies the values of the given tensor into this tensor.
+     *
+     * @param src the tensor to copy values from
+     * @throws DeepNettsException if {@code src} does not have the same shape
+     *         as this tensor
      */
     public final void copyFrom(final TensorBase src) {
-        if (!shape.equals(src.shape)) throw new DeepNettsException("Tensor shapes do not match!"); 
-        
+        if (!shape.equals(src.shape)) throw new DeepNettsException("Tensor shapes do not match!");
+
         System.arraycopy(src.getValues(), 0, values, 0, values.length);
     }
 
     /**
-     * Rank corresponds to number of dimensions in tensor.
-     *
-     * @return
+     * {@inheritDoc}
      */
     @Override
     public final int numDimensions() {
         return numDimensions;
     }
 
+    /**
+     * Replaces the shape of this tensor. This does not change the values
+     * array, so the new shape must have the same number of elements.
+     *
+     * @param shape the new shape
+     */
     protected void setShape(Shape shape) {
         this.shape = shape;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public Shape shape() {
         return shape;
     }
 
     /**
-     * Total number of values in tensor.
-     *
-     * @return
+     * {@inheritDoc}
      */
     public final int numElements() {
         return values.length;
     }
 
+    /**
+     * Returns the shape and all values of this tensor as a string. Values are
+     * listed in storage order, so the matrix {@code [[1, 2], [3, 4]]} gives
+     * {@code "Shape:2,2 Values: [1.0,3.0,2.0,4.0]"}. The format is meant for
+     * logging and may change.
+     *
+     * @return a string representation of this tensor
+     */
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder();
@@ -168,6 +276,12 @@ public class TensorBase implements Tensor, Serializable {
         return sb.toString();
     }
 
+    /**
+     * Returns the number of dimensions, the shape and all values of this
+     * tensor as a string. Values are listed in storage order.
+     *
+     * @return a string representation of this tensor
+     */
     public String toTsr() {
         StringBuilder sb = new StringBuilder();
 
@@ -184,9 +298,13 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Adds specified tensor t to this tensor.
+     * Adds the given tensor to this tensor, element by element.
      *
-     * @param t tensor to add
+     * <p>{@code t} must have the same shape as this tensor; otherwise the
+     * result is unspecified.
+     *
+     * @param t the tensor to add
+     * @return this tensor, to allow chaining
      */
     public final TensorBase add(final TensorBase t) {
         // if (!this.shape.equals(t.shape)) throw new IllegalArgumentException("Tensors are not of the same shape"); - what about broadcasting
@@ -198,6 +316,17 @@ public class TensorBase implements Tensor, Serializable {
         return this;
     }
 
+    /**
+     * Adds the given tensor to this tensor, element by element, and writes
+     * the sum into {@code result}. This tensor and {@code t} are not changed.
+     *
+     * <p>{@code t} and {@code result} must have the same shape as this
+     * tensor; otherwise the result is unspecified.
+     *
+     * @param t the tensor to add
+     * @param result the tensor that receives the sum
+     * @return this tensor, not {@code result}
+     */
     public final TensorBase addInto(final TensorBase t, final TensorBase result) {
         // todo: check shape  - ne ubacuj nista dok ne budemo imali performance testove
         // if (!this.shape.equals(t.shape)) throw new IllegalArgumentException("Tensors are not of the same shape"); - what about broadcasting
@@ -211,6 +340,12 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     // not tested
+    /**
+     * Adds the given value to every element of this tensor.
+     *
+     * @param val the value to add
+     * @return this tensor, to allow chaining
+     */
     public final TensorBase add(final float val) {
         for (int i = 0; i < values.length; i++) {
             values[i] += val;
@@ -219,9 +354,11 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Subtracts specified tensor t from this tensor.
+     * Subtracts the given tensor from this tensor, element by element.
      *
-     * @param t tensor to subtract
+     * @param t the tensor to subtract
+     * @throws DeepNettsException if {@code t} does not have the same shape as
+     *         this tensor
      */
     public final void sub(final TensorBase t) {
         // todo: check if dimensions match
@@ -234,6 +371,18 @@ public class TensorBase implements Tensor, Serializable {
         }
     }
 
+    /**
+     * Subtracts the given tensor from this tensor, element by element, and
+     * writes the difference into {@code result}. This tensor and {@code t}
+     * are not changed.
+     *
+     * <p>{@code t} and {@code result} must have the same shape as this
+     * tensor; otherwise the result is unspecified.
+     *
+     * @param t the tensor to subtract
+     * @param result the tensor that receives {@code this - t}
+     * @return {@code result}
+     */
     public final TensorBase sub(final TensorBase t, final TensorBase result) {
         // todo: check if dimensions match
         if (!this.shape.equals(t.shape)) {
@@ -247,6 +396,11 @@ public class TensorBase implements Tensor, Serializable {
         return result;
     }
 
+    /**
+     * Subtracts the given value from every element of this tensor.
+     *
+     * @param val the value to subtract
+     */
     public final void sub(final float val) {
         for (int i = 0; i < values.length; i++) {
             values[i] -= val;
@@ -254,10 +408,13 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Subtracts tensor t2 from t1. The result is stored in t1.
+     * Subtracts {@code t2} from {@code t1}, element by element, and stores
+     * the difference in {@code t1}. Unlike {@code t1.sub(t2)}, this method
+     * does not throw an exception if the shapes differ: {@code t2} must have
+     * the same shape as {@code t1}, otherwise the result is unspecified.
      *
-     * @param t1
-     * @param t2
+     * @param t1 the tensor to subtract from; receives the result
+     * @param t2 the tensor to subtract
      */
     public final static void subInplace(final TensorBase t1, final TensorBase t2) {
         for (int i = 0; i < t1.values.length; i++) {
@@ -270,11 +427,11 @@ public class TensorBase implements Tensor, Serializable {
 //           result.values[i] = t1.values[i] - t2.values[i];
 //           result.values[i] = result.values[i] * result.values[i];
 //        }
-//    }    
+//    }
     /**
-     * Divide all values in this tensor with specified value.
+     * Divides every element of this tensor by the given value.
      *
-     * @param value
+     * @param value the divisor
      */
     public final void div(final float value) {
         for (int i = 0; i < values.length; i++) {
@@ -283,6 +440,13 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     // element wise division
+    /**
+     * Divides each element of this tensor by the element at the same index
+     * of the given array.
+     *
+     * @param divisors the divisors, in storage order; must have at least as
+     *        many elements as this tensor
+     */
     public final void div(final float[] divisors) {
         for (int i = 0; i < values.length; i++) {
             values[i] /= divisors[i];
@@ -290,9 +454,9 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Fills the entire tensor with specified value.
+     * Sets every element of this tensor to the given value.
      *
-     * @param value value used to fill tensor
+     * @param value the value to set
      */
     public final void fill(final float value) {
         for (int i = 0; i < values.length; i++) {
@@ -301,9 +465,12 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Element-wise divison with specified tensor.
+     * Divides this tensor by the given tensor, element by element.
      *
-     * @param t
+     * <p>{@code t} must have the same shape as this tensor; otherwise the
+     * result is unspecified.
+     *
+     * @param t the tensor of divisors
      */
     public final void div(TensorBase t) {
         // assumes both tensors are of the same shape
@@ -313,18 +480,30 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     // TODO: fix number of dimensions
+    /**
+     * Returns a deep copy of this tensor. Subclasses override this method to
+     * return an instance of their own class.
+     *
+     * @return a new tensor with the same shape and values
+     */
     public TensorBase copy() {
-//        TensorBase newTensor = new TensorBase(rows, cols,  depth, fourthDim);    
-//        System.arraycopy(this.values, 0, newTensor.values, 0, this.values.length);                
+//        TensorBase newTensor = new TensorBase(rows, cols,  depth, fourthDim);
+//        System.arraycopy(this.values, 0, newTensor.values, 0, this.values.length);
 //        return newTensor;
         //throw new RuntimeException("Not implemented");
          return new TensorBase(this);
     }
 
     /**
-     * Applies specified function to all elements in tensor in-place.
+     * Replaces every element of this tensor with the result of the given
+     * function.
      *
-     * @param f function to apply to all elements.
+     * <p>For activation functions, use {@link #apply(ActivationFunction)}.
+     *
+     * @implNote Each value is boxed to a {@code Float} and back, which is slow
+     * for large tensors.
+     *
+     * @param f the function to apply to each element
      */
     public void apply(Function<Float, Float> f) {
         for (int i = 0; i < values.length; i++) {
@@ -332,11 +511,30 @@ public class TensorBase implements Tensor, Serializable {
         }
     }
 
+    /**
+     * Applies the given activation function to every element of this tensor.
+     *
+     * @param af the activation function to apply
+     * @return this tensor, to allow chaining
+     * @see ActivationFunction#accept(Tensor)
+     * @see <a href="https://www.deepnetts.com/cookbook/glossary/#activation-function">Activation function (glossary)</a>
+     */
     public TensorBase apply(ActivationFunction af) {
         af.accept(this);
         return this;
     }
 
+    /**
+     * Compares this tensor with another object. They are equal if the other
+     * object is of exactly the same class, and has the same shape and the
+     * same values.
+     *
+     * <p>Values are compared exactly. To allow for rounding errors, use
+     * {@link #equals(TensorBase, float)}.
+     *
+     * @param obj the object to compare with
+     * @return {@code true} if {@code obj} is an equal tensor
+     */
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -349,7 +547,7 @@ public class TensorBase implements Tensor, Serializable {
             return false;
         }
         final TensorBase other = (TensorBase) obj;
-        if (!this.shape.equals(other.shape)) { // todo fix: implementiraj equals u shape do kraja 
+        if (!this.shape.equals(other.shape)) { // todo fix: implementiraj equals u shape do kraja
             return false;
         }
         if (this.numDimensions != other.numDimensions) {
@@ -361,6 +559,14 @@ public class TensorBase implements Tensor, Serializable {
         return true;
     }
 
+    /**
+     * Returns a hash code computed from the shape and the values of this
+     * tensor. Because tensors are mutable, the hash code changes when the
+     * values change, so do not change a tensor while it is a key in a hash
+     * map or an element of a hash set.
+     *
+     * @return a hash code for this tensor
+     */
     @Override
     public int hashCode() {
         int hash = 3;
@@ -370,6 +576,20 @@ public class TensorBase implements Tensor, Serializable {
         return hash;
     }
 
+    /**
+     * Returns {@code true} if each element of this tensor differs from the
+     * element at the same index in {@code t2} by at most {@code delta}. Use
+     * this to compare results of floating-point calculations, which are
+     * rarely exactly equal.
+     *
+     * <p>Shapes are not compared. Only the first {@link #numElements()}
+     * elements of {@code t2} are checked, so {@code t2} must have at least
+     * that many.
+     *
+     * @param t2 the tensor to compare with
+     * @param delta the largest allowed difference between two elements
+     * @return {@code true} if all compared elements are within {@code delta}
+     */
     public boolean equals(TensorBase t2, float delta) {
         float[] arr2 = t2.getValues();
 
@@ -382,6 +602,13 @@ public class TensorBase implements Tensor, Serializable {
     }
 
 // todo: add clone using apache clone builder
+    /**
+     * Returns the {@linkplain #toString() string representations} of the
+     * given tensors, joined with no separator.
+     *
+     * @param tensors the tensors to convert
+     * @return the joined string representations
+     */
     public static String valuesAsString(TensorBase[] tensors) {
         StringBuilder sb = new StringBuilder();
 
@@ -393,11 +620,17 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Sets tensor values from CSV string.
+     * Sets the values of this tensor from a string of comma-separated
+     * numbers, in storage order. Whitespace around each number is ignored.
      *
-     * @param values string with comma separated tensor values
-     * @throws exception if number of values in string does not match number of
-     * values in tensor
+     * <p>Only numbers that are followed by a comma are read, so the string
+     * must end with a comma, for example {@code "1.0, 2.0, 3.0,"}. Elements
+     * with no matching number keep their old values.
+     *
+     * @param values the comma-separated values
+     * @throws ArrayIndexOutOfBoundsException if the string has more values
+     *         than this tensor has elements
+     * @throws NumberFormatException if a value is not a valid number
      */
     public void setValuesFromString(String values) {
         int startPos = 0, nextPos = 0;
@@ -416,6 +649,15 @@ public class TensorBase implements Tensor, Serializable {
 
     // layoutOrd je kako treba da bude u tenzoru, a u exportu je row major zbog citljivosti
     // uradi jos i transpose
+    /**
+     * Not supported by this class. {@link Tensor2D} and {@link Tensor4D}
+     * override this method to read values given in row-major order; do not
+     * call it on any other tensor.
+     *
+     * @param values comma-separated values in row-major order
+     * @throws ClassCastException if this tensor is not a {@code Tensor2D} and
+     *         {@code values} contains a comma
+     */
     public void setValuesFromStringTransposed(String values) { // , int layoutOrd -> col, row ; nhw, nchw, nhwc
         // koji je layout u stringu a koji treba da bude u tenzoru
         // u stringu je layout row major
@@ -450,6 +692,11 @@ public class TensorBase implements Tensor, Serializable {
         }
     }
 
+    /**
+     * Returns the sum of all elements of this tensor.
+     *
+     * @return the sum of all elements
+     */
     public float sum() {
         float sum = 0;
         for (int i = 0; i < values.length; i++) {
@@ -459,9 +706,12 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Returns sum of abs values of this tensor - L1 norm
+     * Returns the sum of the absolute values of all elements, which is the
+     * L1 norm of this tensor.
      *
-     * @return L1 norm
+     * @apiNote L1 regularization adds this value to the loss.
+     *
+     * @return the L1 norm of this tensor
      */
     public float sumAbs() {
         float sum = 0;
@@ -472,9 +722,13 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Returns sum of squared values of this tensor - L2 norm
+     * Returns the sum of the squares of all elements. This is the
+     * <em>square</em> of the L2 norm; the L2 norm itself is the square root
+     * of this value.
      *
-     * @return L2 norm
+     * @apiNote Loss functions and L2 regularization use this sum.
+     *
+     * @return the sum of squared elements
      */
     public float sumSqr() {
         float sum = 0;
@@ -485,7 +739,10 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Randomize all values in tensor
+     * Sets every element of this tensor to a random value between 0.0
+     * (inclusive) and 1.0 (exclusive), from a uniform distribution. Values
+     * come from {@link RandomGenerator#getDefault()}, so setting its seed
+     * makes the result repeatable.
      */
     public void randomize() {
         for (int i = 0; i < values.length; i++) {
@@ -493,6 +750,16 @@ public class TensorBase implements Tensor, Serializable {
         }
     }
 
+    /**
+     * Multiplies this tensor by the given tensor, element by element (also
+     * called the Hadamard product). This is not matrix multiplication; for
+     * that, see {@link Tensor2D#matMul(Tensor2D, Tensor2D)}.
+     *
+     * <p>{@code tensor2} must have the same shape as this tensor; otherwise
+     * the result is unspecified.
+     *
+     * @param tensor2 the tensor to multiply by
+     */
     public void multiplyElementWise(TensorBase tensor2) {
         for (int i = 0; i < values.length; i++) {
             values[i] *= tensor2.values[i];
@@ -500,9 +767,10 @@ public class TensorBase implements Tensor, Serializable {
     }
 
     /**
-     * Multiplies all the values in tensor with a specified input parameter.
+     * Multiplies every element of this tensor by the given value.
      *
-     * @param m a multiplier for all values in tensor
+     * @param m the multiplier
+     * @return this tensor, to allow chaining
      */
     public TensorBase multiply(float m) {
         for (int i = 0; i < values.length; i++) {
@@ -511,10 +779,24 @@ public class TensorBase implements Tensor, Serializable {
         return this;
     }
 
+    /**
+     * Multiplies one element of this tensor by the given value.
+     *
+     * @param mul the multiplier
+     * @param idx the index of the element in storage order
+     * @throws ArrayIndexOutOfBoundsException if {@code idx} is negative or not
+     *         less than {@link #numElements()}
+     */
     public void multiply(float mul, int idx) {
         values[idx] *= mul;
     }
 
+    /**
+     * Replaces every element of this tensor with its square root. Negative
+     * elements become {@code NaN}.
+     *
+     * @return this tensor, to allow chaining
+     */
     public TensorBase sqrt() {
         for (int i = 0; i < values.length; i++) {
             values[i] = (float) Math.sqrt(values[i]);
@@ -522,6 +804,11 @@ public class TensorBase implements Tensor, Serializable {
         return this;
     }
 
+    /**
+     * Replaces every element of this tensor with its square.
+     *
+     * @return this tensor, to allow chaining
+     */
     public TensorBase sqr() {
         for (int i = 0; i < values.length; i++) {
             values[i] = values[i] * values[i];
@@ -529,6 +816,12 @@ public class TensorBase implements Tensor, Serializable {
         return this;
     }
 
+    /**
+     * Returns the mean (average) of all elements of this tensor.
+     *
+     * @return the mean of all elements
+     * @see <a href="https://www.deepnetts.com/cookbook/glossary/#standardization">Standardization (glossary)</a>
+     */
     public float mean() {
         float sum = 0;
         for (int i = 0; i < values.length; i++) {
@@ -537,6 +830,19 @@ public class TensorBase implements Tensor, Serializable {
         return sum / (float) values.length;
     }
 
+    /**
+     * Returns the square root of the sum of squared differences between each
+     * element and the given mean.
+     *
+     * <p>Note that this is <em>not</em> divided by the number of elements, so
+     * it is larger than the standard deviation by a factor of
+     * {@code sqrt(numElements())}. To get the population standard deviation,
+     * divide the result by {@code (float) Math.sqrt(numElements())}.
+     *
+     * @param mean the mean of this tensor, usually from {@link #mean()}
+     * @return the square root of the sum of squared deviations from
+     *         {@code mean}
+     */
     public float std(final float mean) {
         float sum = 0;
         for (int i = 0; i < values.length; i++) {
@@ -545,6 +851,14 @@ public class TensorBase implements Tensor, Serializable {
         return (float) Math.sqrt(sum);
     }
 
+    /**
+     * Replaces every element that equals {@code toReplace} with
+     * {@code replaceWith}. Elements are compared with {@code ==}, so this
+     * cannot replace {@code NaN}.
+     *
+     * @param toReplace the value to look for
+     * @param replaceWith the value to put in its place
+     */
     public void replace(float toReplace, float replaceWith) {
         for (int i = 0; i < values.length; i++) {
             if (values[i] == toReplace) {
@@ -553,12 +867,21 @@ public class TensorBase implements Tensor, Serializable {
         }
     }
 
-     
+    /**
+     * Returns {@code true} if any element of this tensor is {@code NaN}
+     * (not a number).
+     *
+     * @apiNote During training, a {@code NaN} usually means the
+     * <a href="https://www.deepnetts.com/cookbook/glossary/#learning-rate">learning
+     * rate</a> is too high or the input data is not normalized.
+     *
+     * @return {@code true} if this tensor contains at least one {@code NaN}
+     */
     public boolean containsNaN() {
         for(float v : this.values) {
             if (Float.isNaN(v)) return true;
         }
-        
+
         return false;
     }
 

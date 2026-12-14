@@ -9,15 +9,40 @@ import static javax.visrec.ml.eval.EvaluationMetrics.ACCURACY;
 import org.json.JSONObject;
 
 /**
- * All information about the completed training including training settings, epochs, loss and evaluation metrics.
+ * The outcome of one training run: the settings used, the number of
+ * epochs, the final loss and the evaluation metrics. Cross-validation
+ * and hyperparameter search return a list of these, one per run.
+ *
+ * @see KFoldCrossValidation#getTrainingResults()
+ * @since 4.0.0
  */
 public class TrainingResult {
             
+    /**
+     * The settings of this run.
+     */
     private final Properties properties; // various additional training settings / parameters used for training
+    /**
+     * The number of epochs trained.
+     */
     private final int epochs;
+    /**
+     * The training loss after the last epoch.
+     */
     private final float loss;
+    /**
+     * The evaluation metrics on the validation data.
+     */
     private final EvaluationMetrics evalMetrics;
 
+    /**
+     * Creates a training result.
+     *
+     * @param properties the settings of the run, such as the learning rate
+     * @param epochs the number of epochs trained
+     * @param loss the training loss after the last epoch
+     * @param evalMetrics the evaluation metrics
+     */
     public TrainingResult(Properties properties, int epochs, float loss, EvaluationMetrics evalMetrics) {
         this.properties = properties;
         this.epochs = epochs;
@@ -25,29 +50,67 @@ public class TrainingResult {
         this.evalMetrics = evalMetrics;
     }
         
+    /**
+     * Returns the evaluation metrics.
+     *
+     * @return the metrics
+     */
     public EvaluationMetrics getEvaluationMetrics() {
         return evalMetrics;
     }
 
+    /**
+     * Returns the number of epochs trained.
+     *
+     * @return the number of epochs
+     */
     public int getEpochs() {
         return epochs;
     }
 
+    /**
+     * Returns the training loss after the last epoch.
+     *
+     * @return the loss
+     */
     public float getLoss() {
         return loss;
     }
 
 
+    /**
+     * Returns the settings of this run.
+     *
+     * @return the settings; the object itself, not a copy
+     */
     public Properties getProperties() {
         return properties;
     }
 
+    /**
+     * Returns the settings, epochs, loss and metrics as one line of text.
+     *
+     * @return the description
+     */
     @Override
     public String toString() {
         // resi formatiranje ovoga da bude citljivo - mozda posebna metoda asJson ili asCSV
         return "TrainingResult{" + "settings=" + properties + ", epochs=" + epochs + ", loss=" + loss + ", performanceMeasure=" + evalMetrics + '}';
     }
     
+    /**
+     * Returns this result as a JSON object: the epochs, the loss, every
+     * setting, and the main metrics. For classification these are
+     * {@code accuracy}, {@code precision}, {@code recall} and
+     * {@code fscore}; for regression {@code r2}, {@code mse}, {@code rmse}
+     * and {@code mae}.
+     *
+     * <pre>{@code
+     * {"epochs":20,"loss":0.178,"fold":0,"accuracy":1,"precision":1,...}
+     * }</pre>
+     *
+     * @return the JSON text
+     */
     public String asJson() {
         JSONObject jsonObj = new JSONObject();
         

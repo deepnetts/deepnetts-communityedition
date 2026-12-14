@@ -23,38 +23,59 @@ import javax.visrec.ml.data.DataSet;
 
 
 /**
- * Data set utility methods ans constants.
- * 
- * @author Zoran Sevarac
+ * Static methods to read, split, scale and batch data sets.
+ *
+ * <pre>{@code
+ * TabularDataSet data = DataSets.readCsv("data.csv", 4, 1, true);
+ * TrainTestSplit split = DataSets.trainTestSplit(data, 0.7);
+ * }</pre>
+ *
+ * @since 4.0.0
  */
 public class DataSets {
 
+    /**
+     * A single space, as a delimiter.
+     */
     public final static String DELIMITER_SPACE = " ";
+    /**
+     * A comma, as a delimiter.
+     */
     public final static String DELIMITER_COMMA = ",";
+    /**
+     * A semicolon, as a delimiter.
+     */
     public final static String DELIMITER_SEMICOLON = ";";
+    /**
+     * A tab, as a delimiter.
+     */
     public final static String DELIMITER_TAB = "\t";
 
-   /**
-     * Creates and returns data set from specified CSV file. 
-     * Empty lines are skipped
+    /**
+     * Reads a data set from a CSV file. Each row must have the input values
+     * first, then the target values.
      *
-     * @param csvFile CSV file
-     * @param numInputs number of input values in a row
-     * @param numOutputs number of output values in a row
-     * @param hasColumnNames true if first row contains column names
-     * @param delimiter delimiter character used to separate values in a row
-     * @return instance of data set with values loaded from file
+     * <p>Empty lines are skipped and spaces around a line are removed. In an
+     * input column, an empty cell or {@code NA} becomes {@code NaN}. Without
+     * a header row the columns are named {@code in1, in2, ...} and
+     * {@code out1, out2, ...}.
      *
-     * @throws FileNotFoundException if file was not found
-     * @throws IOException if there was an error reading file
-     *
-     * TODO: Detect if there are labels in the first line, if there are no
-     * labels, set class1, class2, class3 in classifier evaluation! and detect
-     * type of attributes Move this method to some factory class or something?
-     * or as a default method in data set?
-     *
-     *  TODO: Autodetetect delimiter; column type
-     *
+     * @param csvFile the file
+     * @param numInputs the number of input columns
+     * @param numOutputs the number of target columns
+     * @param hasColumnNames {@code true} if the first row holds the column
+     *        names
+     * @param delimiter the separator between values, a regular expression
+     *        such as {@link #DELIMITER_COMMA}
+     * @return a new data set
+     * @throws DeepNettsException if a row has the wrong number of values or a
+     *         value is not a number; the row number counts data rows only
+     * @throws FileNotFoundException if the file does not exist
+     * @throws IOException if the file cannot be read
+     * @implNote The check for missing target values looks at the input
+     *           columns: {@code NA} in a target column throws, and {@code NA}
+     *           in input column <i>j</i> makes target <i>j</i> {@code NaN}
+     *. The file stays open after reading.
      */
     public static TabularDataSet readCsv(File csvFile, int numInputs, int numOutputs, boolean hasColumnNames, String delimiter) throws FileNotFoundException, IOException {
         TabularDataSet dataSet = new TabularDataSet(numInputs, numOutputs);
@@ -123,14 +144,50 @@ public class DataSets {
         return dataSet;
     }
     
+    /**
+     * Reads a data set from a CSV file.
+     *
+     * @param fileName the file name
+     * @param numInputs the number of input columns
+     * @param numOutputs the number of target columns
+     * @param hasColumnNames {@code true} if the first row holds the column
+     *        names
+     * @param delimiter the separator between values
+     * @return a new data set
+     * @throws IOException if the file cannot be read
+     * @see #readCsv(File, int, int, boolean, String)
+     */
     public static TabularDataSet readCsv(String fileName, int numInputs, int numOutputs, boolean hasColumnNames, String delimiter) throws IOException {
          return readCsv(new File(fileName), numInputs, numOutputs, hasColumnNames, delimiter);
     }
 
+    /**
+     * Reads a data set from a comma-separated file.
+     *
+     * @param fileName the file name
+     * @param numInputs the number of input columns
+     * @param numOutputs the number of target columns
+     * @param hasColumnNames {@code true} if the first row holds the column
+     *        names
+     * @return a new data set
+     * @throws IOException if the file cannot be read
+     * @see #readCsv(File, int, int, boolean, String)
+     */
     public static TabularDataSet readCsv(String fileName, int numInputs, int numOutputs, boolean hasColumnNames) throws IOException {
         return readCsv(new File(fileName), numInputs, numOutputs, hasColumnNames, ",");
     }
 
+    /**
+     * Reads a data set from a CSV file without a header row.
+     *
+     * @param fileName the file name
+     * @param numInputs the number of input columns
+     * @param numOutputs the number of target columns
+     * @param delimiter the separator between values
+     * @return a new data set
+     * @throws IOException if the file cannot be read
+     * @see #readCsv(File, int, int, boolean, String)
+     */
     public static TabularDataSet readCsv(String fileName, int numInputs, int numOutputs, String delimiter) throws IOException {
         return readCsv(new File(fileName), numInputs, numOutputs, false, delimiter);
     }
@@ -138,20 +195,39 @@ public class DataSets {
     
     
     /**
-     * Create data set from CSV file, using coma (,) as default delimiter and no
-     * header (column names) in first row.
+     * Reads a data set from a comma-separated file without a header row.
      *
-     * @param fileName  Name of the CSV file
-     * @param numInputs Number of input columns
-     * @param numOutputs Number of output columns
-     * @return
-     * @throws IOException
+     * @param fileName the file name
+     * @param numInputs the number of input columns
+     * @param numOutputs the number of target columns
+     * @return a new data set (a {@link TabularDataSet})
+     * @throws IOException if the file cannot be read
+     * @see #readCsv(File, int, int, boolean, String)
      */
     public static DataSet readCsv(String fileName, int numInputs, int numOutputs) throws IOException {
         return readCsv(new File(fileName), numInputs, numOutputs, false, ",");
     }
 
     // delimiter, hasHeader, column names and columnTypes
+    /**
+     * Guesses the format of a CSV file from its first six lines: the
+     * delimiter, whether there is a header row, and the type of each column.
+     *
+     * <p>The delimiter is the first of comma, semicolon, tab and space found
+     * in the first line. The first line is taken as a header if all its
+     * fields are letters, digits, spaces, {@code _} or {@code -}, and not all
+     * are numbers. Column types come from the next five lines.
+     *
+     * @param fileName the file name
+     * @return the guessed format
+     * @throws DeepNettsException if the first line has none of the delimiters
+     * @throws FileNotFoundException if the file does not exist
+     * @throws IOException if the file cannot be read
+     * @implNote The file must have at least six lines; otherwise a
+     *           {@code NullPointerException} is thrown. A first row of
+     *           single digits, such as {@code 1,0,1}, is taken as a header.
+     *           The file stays open.
+     */
     public static CsvFormat detectCsvFormat(String fileName) throws FileNotFoundException, IOException {
         BufferedReader br = new BufferedReader(new FileReader(fileName));
         String firstLine = br.readLine();
@@ -253,12 +329,24 @@ public class DataSets {
 
     }
 
+    /**
+     * Scales the data set in place with a new {@link MaxScaler}.
+     *
+     * @param dataSet the data set; its inputs and targets are changed
+     * @return the scaler, to scale new inputs the same way
+     */
     public static MaxScaler scaleToMax(DataSet dataSet) {
         MaxScaler normalizer = new MaxScaler(dataSet);
         normalizer.apply(dataSet);
         return normalizer;
     }
     
+    /**
+     * Scales the data set in place with a new {@link MinMaxScaler}.
+     *
+     * @param dataSet the data set; its inputs and targets are changed
+     * @return the scaler, to scale new inputs the same way
+     */
     public static MinMaxScaler scaleToMinMax(DataSet dataSet) {
         MinMaxScaler scaler = new MinMaxScaler(dataSet);
         scaler.apply(dataSet);
@@ -266,16 +354,18 @@ public class DataSets {
     }    
 
     /**
-     * Returns one hot encoded vector for the given label.
-     * One-Hot encoded vector is a binary array in which each position corresponds to one label, 
-     * and all elements are zero, except the one which corresponds to hotLabel which has value of one.
-     * Index of hotLabel in allLabels array, determines which position in vector should be one.
-     * Vector size equals to the number of labels in allLabels array.
-     * 
-     * @param hotLabel one label to encode
-     * @param allLabels all labels (used to determine size and hot position of encoded vector)
-     * 
-     * @return one hot encoded vector for given label
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#one-hot-encoding">one-hot</a> vector for a
+     * label: 1 at the label's position in {@code allLabels}, 0 everywhere
+     * else.
+     *
+     * <pre>{@code
+     * DataSets.oneHotEncode("b", new String[] {"a", "b", "c"}); // [0, 1, 0]
+     * }</pre>
+     *
+     * @param hotLabel the label to encode
+     * @param allLabels all labels, in output order
+     * @return a new array of {@code allLabels.length} values; all zeros if
+     *         the label is not in {@code allLabels}
      */
     public static float[] oneHotEncode(final String hotLabel, final String[] allLabels) {
         final float[] vect = new float[allLabels.length];
@@ -292,12 +382,42 @@ public class DataSets {
         return vect;
     }
 
+    /**
+     * Shuffles a data set and splits it into a training set and a test set.
+     *
+     * @param dataSet the data set; it stays shuffled
+     * @param split the fraction for the training set, between 0 and 1
+     *        (exclusive)
+     * @return the training and test sets, which share their items with
+     *         {@code dataSet}
+     * @see TabularDataSet#trainTestSplit(double)
+     */
     public static TrainTestSplit trainTestSplit(DataSet<?> dataSet, double split) {
         dataSet.shuffle(); // mislim da split radi intern shuffle tako da ovo nema potrebe
         DataSet[] parts = dataSet.split(split, 1-split); // kako obezbediti da u oba data seta bude podjednaka distribucija target varijable?
         return new TrainTestSplit(parts[0], parts[1]);
     }
     
+    /**
+     * Groups the rows of a data set into <a href="https://www.deepnetts.com/cookbook/glossary/#mini-batch">mini
+     * batches</a>: each item of the result holds {@code batchSize} rows as
+     * the columns of a {@code Tensor2D} input and a {@code Tensor2D} target.
+     * Training on the result runs in batch mode.
+     *
+     * <pre>{@code
+     * TabularDataSet batches = DataSets.createBatchedDataset(trainingSet, 32);
+     * // the network must be built for batches: .addInputLayer(4, 32)
+     * net.train(batches);
+     * }</pre>
+     *
+     * @param dataSet the data set; its inputs and targets must be
+     *        {@code Tensor1D}, otherwise the result is unspecified
+     * @param batchSize the number of rows per batch
+     * @return a new data set of batches
+     * @implNote If the number of rows is not a multiple of
+     *           {@code batchSize}, the last batch is filled up with rows of
+     *           zeros, which training uses as real examples.
+     */
     public static TabularDataSet createBatchedDataset(TabularDataSet<?> dataSet, int batchSize) {
        Tensor1D input = (Tensor1D)dataSet.get(0).getInput();                        
        Tensor1D targetOutput = (Tensor1D)dataSet.get(0).getTargetOutput();
@@ -343,6 +463,17 @@ public class DataSets {
         return batchedDataSet;
     }    
     
+    /**
+     * Same as {@link #createBatchedDataset(TabularDataSet, int)}, but does not
+     * copy the column names.
+     *
+     * @param dataSet the data set; its inputs and targets must be
+     *        {@code Tensor1D}, otherwise the result is unspecified
+     * @param batchSize the number of rows per batch
+     * @return a new data set of batches
+     * @apiNote Intended for a GPU back end, which this edition does not
+     *          have.
+     */
     public static TabularDataSet createBatchedDatasetGPU(TabularDataSet<?> dataSet, int batchSize) {
        Tensor1D input = (Tensor1D)dataSet.get(0).getInput();                        
        Tensor1D targetOutput = (Tensor1D)dataSet.get(0).getTargetOutput();
@@ -392,6 +523,18 @@ public class DataSets {
         return batchedDataSet;
     }    
     
+    /**
+     * Groups the images of an image set into mini batches: each item of the
+     * result holds {@code batchSize} images in a {@code Tensor4D} input and
+     * their targets as the columns of a {@code Tensor2D}.
+     *
+     * @param imageSet the image set
+     * @param batchSize the number of images per batch
+     * @return a new data set of batches; the last batch is filled up with
+     *         zeros
+     * @apiNote Intended for a GPU back end, which this edition does not
+     *          have.
+     */
     public static DataSet createBatchedDatasetGPU(ImageSet imageSet, int batchSize) {
        Tensor3D input = (Tensor3D)imageSet.get(0).getInput();                        
        Tensor1D targetOutput = (Tensor1D)imageSet.get(0).getTargetOutput();

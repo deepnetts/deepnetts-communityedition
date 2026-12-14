@@ -6,34 +6,58 @@ import deepnetts.tensor.Tensor4D;
 import java.io.Serializable;
 
 /**
- * Linear activation function and its derivative.
- * Commonly used as an activation function in output layer for regression(numeric prediction) tasks.
- * By default it passes it's input to output y = k * x where k is given as slope parameter.
- * 
- * y = slope * x
- * y' = slope
- * 
- * slope parameter = 1 by default.
- * 
- * @see ActivationFunction
+ * The linear activation function: {@code y = slope * x}, with a slope of 1
+ * by default, so the input passes through unchanged.
+ *
+ * <p>Use it in the output layer for regression, where the output can be any
+ * number. Layers without weights, such as pooling layers, also use it.
+ *
+ * @see ActivationType#LINEAR
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#linear-activation">Linear activation (glossary)</a>
+ * @since 4.0.0
  */
 public final class Linear implements ActivationFunction, Serializable {
     
+    /**
+     * The factor that each input is multiplied by.
+     *
+     * @serial
+     */
     final int slope;
 
+    /**
+     * Creates a linear function with a slope of 1.
+     */
     public Linear() {
         this.slope = 1;
     }    
     
+    /**
+     * Creates a linear function with the given slope.
+     *
+     * @param slope the factor that each input is multiplied by
+     */
     public Linear(int slope) {
         this.slope = slope;
     }
     
+    /**
+     * Returns {@code slope * x}.
+     *
+     * @param x the input
+     * @return {@code slope * x}
+     */
     @Override
     public float getValue(final float x) {
         return slope * x;
     }
 
+    /**
+     * Returns the slope, which is the derivative for every input.
+     *
+     * @param y the output of this function; not used
+     * @return the slope
+     */
     @Override
     public float getPrime(final float y) {
         return slope;

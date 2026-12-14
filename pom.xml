@@ -113,6 +113,10 @@
                     <source>22</source>
                     <target>22</target>
                     <doclint>none</doclint>
+                    <tags>
+                        <tag><name>apiNote</name><placement>a</placement><head>API Note:</head></tag>
+                        <tag><name>implNote</name><placement>a</placement><head>Implementation Note:</head></tag>
+                    </tags>
                 </configuration>
                 <executions>
                     <execution>

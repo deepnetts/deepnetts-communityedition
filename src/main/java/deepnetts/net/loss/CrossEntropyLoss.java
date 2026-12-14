@@ -8,42 +8,122 @@ import deepnetts.tensor.TensorBase;
 import java.io.Serializable;
 
 /**
- * Average Cross Entropy Loss function commonly used for multi class classification problems.
- * 
- * E = -1/n * SUM(SUM(t*ln(y)))
- * 
- * Since its 1-of-n classification scheme, all outputs except target are zeros so it comes down to  E = -1/n * SUM(ln(y_targetIdx))
+ * Cross-entropy, the loss for <a href="https://www.deepnetts.com/cookbook/glossary/#multiclass-classification">
+ * multiclass classification</a> with a softmax output layer.
+ *
+ * <p>The targets are
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#one-hot-encoding">one-hot</a>:
+ * 1 for the correct class, 0 for the others.
+ * Then cross-entropy only looks at the probability {@code y} that the
+ * network gave the correct class:
+ * <pre>
+ *   E = -sum(ln(y_correct)) / N
+ * </pre>
+ * A confident right answer ({@code y} near 1) costs almost nothing; a
+ * confident wrong one ({@code y} near 0) costs a lot. {@code y} is limited
+ * to at least {@code 1e-8}, so one sample costs at most about 18.4.
+ *
+ * <p>The output errors are {@code y - t}. With softmax, that is exactly
+ * the derivative of the loss with respect to the logits, so the
+ * {@link deepnetts.net.layers.SoftmaxOutputLayer} uses them as its deltas.
+ *
+ * <p>In batch mode, the targets can also be class numbers instead of
+ * one-hot columns: a {@code Tensor2D} with one row, such as
+ * {@code [2, 0, 1]}.
+ *
+ * @apiNote The regularization term is not part of {@link #getTotal()}.
+ * @implNote If a single target has no 1, the class of the previous sample
+ * is used.
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#cross-entropy">Glossary: cross-entropy</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#multiclass-classification">Developer guide:
+ *      multiclass classification</a>
+ * @since 4.0.0
  */
 public class CrossEntropyLoss implements LossFunction, Serializable {
     
     private static final long serialVersionUID  = 3646652383636911829L;
     
     
- /**
- * Sum over all outputs and training samples
- * Bishop, pg. 245, eq. 6.185
- * 
- * dE/ds = (y - t)     (when Softmax activation is used)
- * 
- * http://peterroelants.github.io/posts/neural_network_implementation_intermezzo02/
- */    
+    /**
+     * Not used.
+     *
+     * @serial
+     */
     private float[] outputError; // moze biti 1D ili 2D
+    /**
+     * The output errors returned by {@link #addPatternError}.
+     *
+     * @serial
+     */
     private TensorBase outputErrorTsr; // moze biti 1D ili 2D
+    /**
+     * The target class of the last single sample.
+     *
+     * @serial
+     */
     private int targetIdx;    
+    /**
+     * The sum of {@code ln(y)} of the target classes since the last reset;
+     * negative or 0.
+     *
+     * @serial
+     */
     private float totalError;
+    /**
+     * The number of samples added since the last reset.
+     *
+     * @serial
+     */
     private int patternCount=0;        
+    /**
+     * The regularization term. Not used by {@link #getTotal()}.
+     *
+     * @serial
+     */
     private float regularizationSum;
+    /**
+     * {@code ln(y)} of the target class of the last sample.
+     *
+     * @serial
+     */
     private float patternLoss=0;    
+    /**
+     * {@code ln(y)} of the target class for each sample of the last batch.
+     *
+     * @serial
+     */
     private TensorBase patternLossTsr;    
+    /**
+     * The batch size of the network, or 0.
+     *
+     * @serial
+     */
     private int batchSize;
+    /**
+     * The target class of each sample of the last batch.
+     *
+     * @serial
+     */
     private Tensor1D targetIdxTsr1d=null;
 
     // temp
+    /**
+     * The number of batches added. Never reset.
+     *
+     * @serial
+     */
     private int batchCnt = 0;
        
     // ovaj znam kad se pravi a drugi kad se trenira izvrsava tad znam da je batch
     
     // ovaj proglasi za deprecated ili da cross entropy vezuej za layer
+    /**
+     * Creates a cross-entropy loss sized for the given network's outputs and
+     * batch size.
+     * 
+     * @param neuralNet the network; its input and output layers must already
+     *        exist
+     */
     public CrossEntropyLoss(NeuralNetwork neuralNet) {
         //boolean isBatch = neuralNet.getInputLayer().getHeight() > 1; // sta ako je 3d input? kapirace ga kao batch iako nije 
         boolean isBatch = ((neuralNet.getInputLayer().getTensorDim()  == 2) ||
@@ -90,6 +170,9 @@ public class CrossEntropyLoss implements LossFunction, Serializable {
     }
 */
     
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public TensorBase addPatternError(TensorBase predictedOut,  TensorBase targetOut) {              
                 
@@ -181,22 +264,42 @@ public class CrossEntropyLoss implements LossFunction, Serializable {
         return outputErrorTsr;        
     }    
         
+    /**
+     * Returns {@code ln(y)} of the correct class for the last sample. This
+     * is the negative of its loss, so it is 0 or less.
+     * 
+     * @return {@code ln(y)} of the last sample
+     */
     @Override
     public float getPatternLoss() {
         return patternLoss;
     }    
     
+    /**
+     * Stores the regularization term. {@link #getTotal()} does not use it.
+     * 
+     * @param regSum the regularization term
+     */
     @Override
     public void addRegularizationSum(final float regSum) {
          regularizationSum = regSum; // add or set?
     }       
     
+    /**
+     * Returns {@code -sum(ln(y)) / N} over all samples since the last reset,
+     * without the regularization term.
+     * 
+     * @return the total loss, or {@code NaN} if no sample was added
+     */
     @Override
     public float getTotal() {
         // FIX za tensor
         return  -totalError / patternCount;
     }
     
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void reset() {
         totalError = 0;

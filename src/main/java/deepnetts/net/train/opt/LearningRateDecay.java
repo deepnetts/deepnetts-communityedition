@@ -5,13 +5,35 @@ import deepnetts.net.train.TrainingEvent;
 import deepnetts.net.train.TrainingListener;
 
 /**
- * https://www.coursera.org/learn/deep-neural-network/lecture/hjgIA/learning-rate-decay
+ * Lowers the learning rate after every epoch:
+ * {@code learningRate = initialLearningRate / (1 + decayRate * epoch)}.
+ * Large steps help early in training; small steps help settle into a
+ * minimum at the end.
+ *
+ * <p>Use it through the trainer, which creates and registers it:
+ * <pre>{@code
+ * net.getTrainer()
+ *    .setLearningRate(0.1f)
+ *    .setLearningRateDecay(0.5f);   // 0.1, then 0.067, 0.05, 0.04, ...
+ * }</pre>
+ *
+ * @implNote With {@link SgdOptimizer}, only the weights' learning rate
+ * decays; the biases keep the initial one.
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#learning-rate">Glossary: learning rate</a>
+ * @since 4.0.0
  */
 public final class LearningRateDecay implements TrainingListener  {
    // 1/(1+0.05*x)
     private final float initialLearningRate;
     private float decayRate = 0.05f;
 
+    /**
+     * Creates a learning rate decay.
+     * 
+     * @param initialLearningRate the learning rate at epoch 0
+     * @param decayRate how fast the learning rate drops; 0.5 halves it by
+     *        epoch 2
+     */
     public LearningRateDecay(float initialLearningRate, float decayRate) {
         this.initialLearningRate = initialLearningRate;
         this.decayRate = decayRate;
@@ -19,6 +41,12 @@ public final class LearningRateDecay implements TrainingListener  {
     
     // moz i da mu setujes funkciju koja prima decayRate i epoch
   
+    /**
+     * When an epoch finishes, sets the new learning rate on the trainer, all
+     * layers and their optimizers.
+     * 
+     * @param event the training event
+     */
     @Override
     public void handleEvent(TrainingEvent event) {
         if (event.getType() == TrainingEvent.EPOCH_FINISHED) {

@@ -1,54 +1,71 @@
 package deepnetts.net.train;
 
 /**
- * TrainingEvent is used to notify interested parties that training event has happened.
- * It contains a type and a source of the event.
+ * Something that happened during training, sent to every
+ * {@link TrainingListener}. It has a type and the trainer that sent it,
+ * where you read the current epoch, loss and accuracy.
+ *
+ * <p>For a training of {@code E} epochs over {@code N} samples (or
+ * batches), the trainer sends {@code STARTED} once, then per epoch
+ * {@code EPOCH_STARTED}, {@code N} times {@code ITERATION_FINISHED} and
+ * {@code EPOCH_FINISHED}, and {@code STOPPED} once at the end.
+ *
+ * @since 4.0.0
  */
 public final class TrainingEvent {
     /* Add generic T extends Trainer instead of BackpropagationTrainer */
     
+    /**
+     * The trainer that sent this event.
+     */
     private final BackpropagationTrainer source;
+    /**
+     * The type of this event.
+     */
     private final Type type;
 
     /**
-     * Type of a training event.
+     * The types of training event.
      */
     public static enum Type {
         /**
-         * Specifies a training started event
-         */        
+         * Training started.
+         */
         STARTED, 
         
         /**
-         * Specifies a training stopped event
-         */        
+         * Training ended, for any reason.
+         */
         STOPPED,
         
         /**
-         * Specifies a training epoch started event
-         */                
+         * An epoch started.
+         */
         EPOCH_STARTED,        
         
         /**
-         * Specifies a training epoch finished event
-         */        
+         * An epoch finished. The trainer's loss and accuracy are now the values
+         * for this epoch.
+         */
         EPOCH_FINISHED,
         
         /**
-         * Specifies a mini batch (batch of items) finished event
-         */           
+         * Not sent by {@link BackpropagationTrainer}.
+         */
         MINI_BATCH,
         
         /**
-         * Specifies a training iteration for (single data item) finished event
-         */           
+         * One sample, or one batch in batch mode, was processed and the weights
+         * were changed.
+         */
         ITERATION_FINISHED;
     }
 
     /**
-     * Constructs a new TrainingEvent with specified source and type.
-     * @param source source of the event, typically some training algorithm
-     * @param type type of the event
+     * Creates an event.
+     *
+     * @param source the trainer that sends it
+     * @param type the type of the event
      */
     public TrainingEvent(final BackpropagationTrainer source, final Type type) {
         this.source = source;
@@ -56,49 +73,50 @@ public final class TrainingEvent {
     }
 
     /**
-     * Gets the source of the event.
-     * Usually the source of the event is some training algorithm.
-     * @return the source of the event.
+     * Returns the trainer that sent this event.
+     *
+     * @return the trainer
      */
     public BackpropagationTrainer getSource() {
         return source;
     }
 
     /**
-     * Gets the type of the event.
-     * @return the type of the event
+     * Returns the type of this event.
+     *
+     * @return the type
      */
     public Type getType() {
         return type;
     }
 
     /**
-     * Specifies that training has started.
-     */     
+     * Same as {@link Type#STARTED}.
+     */
     public static Type STARTED = Type.STARTED;
     
     /**
-     * Specifies that training has stopped.
-     */        
+     * Same as {@link Type#STOPPED}.
+     */
     public static Type STOPPED = Type.STOPPED;
     
     /**
-     * Specifies that training epoch has started.
+     * Same as {@link Type#EPOCH_STARTED}.
      */
     public static Type EPOCH_STARTED = Type.EPOCH_STARTED;    
     
     /**
-     * Specifies that training epoch has finished.
+     * Same as {@link Type#EPOCH_FINISHED}.
      */
     public static Type EPOCH_FINISHED = Type.EPOCH_FINISHED;
    
     /**
-     * Specifies mini batch event.
-     */    
+     * Same as {@link Type#MINI_BATCH}.
+     */
     public static Type MINI_BATCH = Type.MINI_BATCH;
     
     /**
-     * Specifies that training iteration has finished.
+     * Same as {@link Type#ITERATION_FINISHED}.
      */
     public static Type ITERATION_FINISHED = Type.ITERATION_FINISHED;
 

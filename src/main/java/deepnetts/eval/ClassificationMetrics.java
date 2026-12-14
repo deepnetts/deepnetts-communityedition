@@ -7,12 +7,31 @@ import java.util.List;
 import javax.visrec.ml.eval.EvaluationMetrics;
 
 /**
- * Various metrics that tell us how good is a classifier.
- * Calculates various classification metrics which are used for classifier evaluation.
- * For multi class classification enables setting to which specific class values refer to.
- * 
- * @see ConfusionMatrix
- * @see Evaluators
+ * Classification metrics, computed from four counts: true positives (TP),
+ * true negatives (TN), false positives (FP) and false negatives (FN).
+ *
+ * <pre>{@code
+ * ClassificationMetrics m = new ClassificationMetrics(3, 1, 1, 5); // TN FP FN TP
+ * m.getAccuracy();  // 0.8   = (TP + TN) / total
+ * m.getPrecision(); // 0.833 = TP / (TP + FP)
+ * m.getRecall();    // 0.833 = TP / (TP + FN)
+ * }</pre>
+ *
+ * <p>The getters compute each value from the counts. The inherited
+ * {@link #get(String)} returns only the values the creator stored with
+ * {@link #set(String, float)}; {@link ClassifierEvaluator} stores the
+ * four counts and {@code ACCURACY}, {@code PRECISION}, {@code RECALL} and
+ * {@code F1SCORE}. For another key, {@code get} throws
+ * {@code NullPointerException}.
+ *
+ * <p>A metric whose denominator is 0 is {@code NaN}, except where a
+ * method says otherwise.
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#accuracy">Glossary: accuracy</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#precision">Glossary: precision</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#recall">Glossary: recall</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#f1-score">Glossary: F1 score</a>
+ * @since 4.0.0
  */
 public final class ClassificationMetrics extends EvaluationMetrics {
 
@@ -49,10 +68,12 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }    
          
     /**
-    * Constructs a new classification metrics from specified confusion matrix.
-    * 
-    * @param confMatrix confusion matrix to extract metrics from.
-    */    
+     * Creates the metrics of a binary classifier from its confusion matrix,
+     * and stores the counts and the totals of correct and incorrect
+     * predictions.
+     *
+     * @param confMatrix a two-class matrix
+     */
     public ClassificationMetrics(ConfusionMatrix confMatrix) {
         this.confusionMatrix = confMatrix;
         
@@ -74,11 +95,15 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
     
     /**
-     * Constructs a new classification metrics of a single class for multi class classification.
-     * 
-     * @param confMatrix
-     * @param classLabel
-     * @param classIdx 
+     * Creates the metrics of one class of a multiclass confusion matrix,
+     * treating that class as positive and the others as negative.
+     *
+     * @param confMatrix the matrix
+     * @param classLabel the class name
+     * @param classIdx the class index in the matrix
+     * @implNote TN is taken from cell (0, 0) for every class,
+     *           so {@link #getAccuracy()} is TP / (TP + FP + FN) and
+     *           {@link #getSpecificity()} is 0 or {@code NaN}.
      */
     public ClassificationMetrics(ConfusionMatrix confMatrix, String classLabel, int classIdx) {
         this.classLabel = classLabel;
@@ -96,14 +121,15 @@ public final class ClassificationMetrics extends EvaluationMetrics {
         this.set(ConfusionMatrix.FALSE_NEGATIVE, falseNegative);   
     }    
 
-   /**
-    * Constructs a new classification metrics using specified arguments.
-    *
-    * @param truePositive
-    * @param trueNegative
-    * @param falsePositive
-    * @param falseNegative
-    */
+    /**
+     * Creates metrics from the four counts. Note the order of the
+     * parameters.
+     *
+     * @param trueNegative TN
+     * @param falsePositive FP
+     * @param falseNegative FN
+     * @param truePositive TP
+     */
     public ClassificationMetrics(int trueNegative, int falsePositive, int falseNegative, int truePositive) {
         this.truePositive = truePositive;
         this.trueNegative = trueNegative;
@@ -119,10 +145,11 @@ public final class ClassificationMetrics extends EvaluationMetrics {
   
     
     /**
-     * Returns class label that these metric correspond to (used for multi class classification).
-     * In case you have multiple classes each class has its classification metrics.
-     * 
-     * @return class label
+     * Returns the class these metrics are for.
+     *
+     * @return the class name; {@code "Macro Average"} for the average that
+     *         {@link ClassifierEvaluator} returns; {@code null} if none was
+     *         set
      */
     public String getClassLabel() {
         return classLabel;
@@ -130,13 +157,20 @@ public final class ClassificationMetrics extends EvaluationMetrics {
        
 
     /**
-     * Sets class label to which this metrics corresponds too
-     * @param classLabel 
+     * Sets the class these metrics are for.
+     *
+     * @param classLabel the class name
      */
     public void setClassLabel(String classLabel) {
         this.classLabel = classLabel;
     }
 
+    /**
+     * Returns the index of the class in the confusion matrix.
+     *
+     * @return the index; 0 unless created for one class of a multiclass
+     *         matrix
+     */
     public int getClassIdx() {
         return classIdx;
     }
@@ -144,23 +178,21 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     
     
     /**
-     * Returns a confusion matrix that is used to generate these metrics.
-     * 
-     * @return 
+     * Returns the confusion matrix these metrics came from.
+     *
+     * @return the matrix, or {@code null} if created from counts
      */
     public ConfusionMatrix getConfusionMatrix() {
         return confusionMatrix;
     }    
 
     /**
-     * Percent of correct classifications (for both positive and negative classes).
-     * Answers the question how often a classifier gives correct answer.
-     * Accuracy is a good measure classes in the data are nearly balanced.
-     * This metric might be misleading if the classes are not balanced.
-     * 
-     * Accuracy = ( TruePositive + TrueNegative ) / Total
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#accuracy">accuracy</a>:
+     * (TP + TN) / total, the share of correct predictions. It can mislead
+     * when one class is much more common than the others; see
+     * {@link #getBalancedAccuracy()}.
      *
-     * @return how often is the classifier correct
+     * @return the accuracy, 0 if there are no examples
      */
     public float getAccuracy() {
         if (total == 0) return 0;
@@ -168,13 +200,9 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
 
     /**
-     * A percent of wrong classifications/predictions made.
-     * Answers the question how often a classifier gives wrong answer?
-     * 
-     * error = (fp + fn) / total
-     * error = 1 - accuracy
+     * Returns the error rate: (FP + FN) / total, which is 1 - accuracy.
      *
-     * @return classification error rate
+     * @return the error rate, 0 if there are no examples
      */
     public float getErrorRate() {
         if (total == 0) return 0;        
@@ -183,12 +211,10 @@ public final class ClassificationMetrics extends EvaluationMetrics {
 
 
     /**
-     * What percent of those predicted as positive are really positive.
-     * Answers the question: when it predicts yes, how often is it correct?
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#precision">precision</a>: TP / (TP + FP),
+     * how often a positive prediction is right.
      *
-     * precision = truePositive / (truePositive + falsePositive)
-     *
-     * @return percent of those predicted as positive that are really positive.
+     * @return the precision, 0 if there are no examples
      */
     public float getPrecision() {
         if (total == 0) return 0;        
@@ -196,10 +222,11 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
 
     /**
-     * Ratio between those classified as positive compared to those that are actually positive.
-     * Also called Sensitivity or True Positive Rate. 
-     * 
-     * @return how often classifier predicts yes, when actual class is yes
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#recall">recall</a> (sensitivity, true
+     * positive rate): TP / (TP + FN), how many of the positive examples are
+     * found.
+     *
+     * @return the recall, 0 if there are no examples
      */
     public float getRecall() {
         if (total == 0) return 0;        
@@ -207,21 +234,21 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
 
     /**
-     * Specificity or true negative rate.
-     * When it's actually no, how often does it predict no?
-     * 
-     * @return
+     * Returns the specificity (true negative rate): TN / (TN + FP), how many
+     * of the negative examples are predicted as negative.
+     *
+     * @return the specificity
      */
     public float getSpecificity() {
         return trueNegative / (trueNegative + falsePositive);
     }
 
-   /**
-    * Calculates and returns F1 score - a balance between recall and precision.
-    * f1 = 2  * ( (precision*recall) / (precision+recall))
-    * 
-    * @return f-score metric (harmonic average of recall and precision)
-    */
+    /**
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#f1-score">F1 score</a>: the harmonic mean of
+     * precision and recall, 2PR / (P + R).
+     *
+     * @return the F1 score, 0 instead of {@code NaN}
+     */
     public float getF1Score() {
         float precision = getPrecision();
         float recall = getRecall();
@@ -235,10 +262,11 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
     
     /**
-     * Balance between precision and recall.
-     * 
-     * @param beta
-     * @return f-score
+     * Returns the F-beta score: (b&sup2; + 1)PR / (b&sup2;P + R). A beta above
+     * 1 weighs recall more, below 1 precision more; 1 gives the F1 score.
+     *
+     * @param beta the weight of recall, a whole number
+     * @return the score, 0 instead of {@code NaN}
      */
     public float getFScore(int beta) {
         float precision = getPrecision();
@@ -254,64 +282,71 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }    
 
     /**
-     * Returns total number of classifications.
+     * Returns the number of examples: TP + TN + FP + FN.
      *
-     * @return total number of classifications
+     * @return the total
      */
     public int getTotal() {
         return (int)total;
     }
 
     /**
-     * When it's actually no, how often does it predict yes?
-     * FP/actual no
-     * @return
+     * Returns the false positive rate (fall-out): FP / (FP + TN), the share
+     * of negative examples predicted as positive.
+     *
+     * @return the false positive rate
      */
     public float getFalsePositiveRate() {
         return falsePositive / (falsePositive + trueNegative);
     }
         
     /**
-     * How often does positive class actually occur in the sample
-     * @return 
+     * Returns how common the positive class is: (TP + FN) / total.
+     *
+     * @return the share of positive examples
      */
     public float positiveFreqency() {
         return (truePositive+falseNegative) / total;
     }
 
     /**
-     * How often does negative class actually occur in the sample
-     * @return 
+     * Returns how common the negative class is: (TN + FP) / total.
+     *
+     * @return the share of negative examples
      */
     public float negativeFreqency() {
         return (trueNegative+falsePositive) / total;
     }    
 
     /**
-     * When its actually yes, how often does it predicts no
-     * @return
+     * Returns the false negative rate: FN / (FN + TP), the share of positive
+     * examples predicted as negative, which is 1 - recall.
+     *
+     * @return the false negative rate
      */
     public float getFalseNegativeRate() {
         return falseNegative / (falseNegative + truePositive );
     }
 
     /**
-     * When its actually no, how often it is classified as yes
-     * @return
+     * Returns the false discovery rate: FP / (FP + TP), the share of positive
+     * predictions that are wrong, which is 1 - precision.
+     *
+     * @return the false discovery rate
      */
     public float getFalseDiscoveryRate() {
         return falsePositive / (falsePositive+truePositive);
     }
         
     /**
-     * Calculates and returns the matthews corellation coefficient.
-     * The F1 metric is not a suitable method of combining precision and recall i
-     * measure of the quality of binary (two-class) classifications. It takes into account true and false positives and negatives and is generally regarded as a balanced measure which can be used even if the classes are of very different sizes.
-     * The coefficient takes into account true and false positives and negatives and is generally regarded as a balanced measure which can be used even if the classes are of very different sizes.[5] The MCC is in essence a correlation coefficient between the observed and predicted binary classifications; it returns a value between −1 and +1. A coefficient of +1 represents a perfect prediction, 0 no better than random prediction and −1 indicates total disagreement between prediction and observation.
-     *  
-     * @return value of matthews correlation coeffiicent
-     * 
-     * @see http://en.wikipedia.org/wiki/Matthews_correlation_coefficient    
+     * Returns the Matthews correlation coefficient, a balanced measure that
+     * works even when the classes have very different sizes: 1 is perfect,
+     * 0 no better than chance, -1 always wrong.
+     *
+     * @return the coefficient; {@code NaN} if a row or column of the
+     *         two-class matrix is empty
+     * @see <a href="https://en.wikipedia.org/wiki/Phi_coefficient">Matthews
+     *      correlation coefficient (Wikipedia)</a>
      */
     public double getMatthewsCorrelationCoefficient() {
         return (truePositive * trueNegative - falsePositive * falseNegative) /
@@ -319,10 +354,13 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
     
     /**
-     * Balanced accuracy is a good metric to use when data set is not balanced.
-     * It is an average of specificity and recall(sensitivity)
-     * @return 
-     */  
+     * Returns the balanced accuracy: the mean of recall and specificity. Use
+     * it instead of accuracy when one class is much more common. If there are
+     * no negative (or no positive) examples, returns recall (or specificity)
+     * alone.
+     *
+     * @return the balanced accuracy
+     */
     public double getBalancedAccuracy() {
         if (trueNegative == 0 && falsePositive == 0)
             return truePositive / (truePositive + falseNegative);
@@ -357,14 +395,33 @@ public final class ClassificationMetrics extends EvaluationMetrics {
 
 
     /**
-     * Average values of commonly used classification metrics.
+     * Averages of the main metrics, from
+     * {@link ClassificationMetrics#average(ClassificationMetrics[])}.
      */
     public final static class Stats {
+        /**
+         * The average accuracy.
+         */
         public double accuracy=0;
+        /**
+         * The average precision.
+         */
         public double precision=0;
+        /**
+         * The average recall.
+         */
         public double recall=0;
+        /**
+         * The average F1 score.
+         */
         public double fScore=0;
+        /**
+         * Not computed; always 0.
+         */
         public double mserror=0; // classification?
+        /**
+         * Not computed; always 0.
+         */
         public double correlationCoefficient = 0; // stats?
 
         @Override
@@ -374,11 +431,14 @@ public final class ClassificationMetrics extends EvaluationMetrics {
     }
 
     /**
-     * Creates classification metrics from the given confusion matrix.
-     * Creates an array of ClassificationMetrics objects one for each class.
+     * Creates metrics from a confusion matrix: one object for a two-class
+     * matrix (with the label of class 0), otherwise one per class, each
+     * treating its class as positive.
      *
-     * @param confusionMatrix
-     * @return classification metrics
+     * @param confusionMatrix the matrix
+     * @return the metrics
+     * @implNote For more than two classes, TN of every class is the count at
+     *           (0, 0).
      */
     public static ClassificationMetrics[] createFrom(ConfusionMatrix confusionMatrix) {
 
@@ -419,9 +479,11 @@ public final class ClassificationMetrics extends EvaluationMetrics {
 
 
     /**
+     * Averages accuracy, precision, recall and F1 score: the sums are
+     * divided by the number of different class labels in {@code results}.
      *
-     * @param results list of different metric results computed on different sets of data
-     * @return average metrics computed different MetricResults
+     * @param results the metrics to average, one per class
+     * @return the averages
      */
     public static ClassificationMetrics.Stats average(ClassificationMetrics[] results) {
         List<String> classLabels = new ArrayList<>();

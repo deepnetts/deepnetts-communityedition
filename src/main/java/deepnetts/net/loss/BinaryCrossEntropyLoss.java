@@ -10,14 +10,36 @@ import deepnetts.tensor.TensorBase;
 import java.io.Serializable;
 
 /**
- * Cross Entropy Loss is a loss function used for binary classification tasks (two classes, single output which represents probability ).
- * It should be used in combination with sigmoid output activation function.
- * The formula: 
- * 
- * E = (1/n) * -SUM( t * ln(y) + (1-t) * ln(1-y) )
- * 
- * where t is target, and y actual output
- * Bishop, C. pg. 231, eq. 6.120
+ * Binary cross-entropy, the loss for <a href="https://www.deepnetts.com/cookbook/glossary/#binary-classification">
+ * binary classification</a> with one sigmoid output.
+ *
+ * <p>The output {@code y} is the probability of "yes", and the target
+ * {@code t} is 1 for yes and 0 for no:
+ * <pre>
+ *   E = -sum(t ln(y) + (1 - t) ln(1 - y)) / N
+ * </pre>
+ * Only one of the two terms counts for each sample: {@code ln(y)} if the
+ * answer is yes, {@code ln(1 - y)} if it is no. Both {@code y} and
+ * {@code 1 - y} are limited to at least {@code 1e-8}.
+ *
+ * <p>The output errors are {@code y - t}. With a sigmoid output, that is
+ * exactly the delta, because the sigmoid's derivative cancels out.
+ *
+ * <p>Example:
+ * <pre>{@code
+ * FeedForwardNetwork net = FeedForwardNetwork.builder()
+ *         .addInputLayer(4)
+ *         .addFullyConnectedLayer(16)
+ *         .addOutputLayer(1, ActivationType.SIGMOID)
+ *         .lossFunction(LossType.CROSS_ENTROPY) // one output: this class
+ *         .build();
+ * }</pre>
+ *
+ * @apiNote The regularization term is not part of {@link #getTotal()}.
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#cross-entropy">Glossary: cross-entropy</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#binary-classification">Developer guide: binary
+ *      classification</a>
+ * @since 4.0.0
  */
 public class BinaryCrossEntropyLoss implements LossFunction, Serializable {
     /**
@@ -34,28 +56,64 @@ public class BinaryCrossEntropyLoss implements LossFunction, Serializable {
     private static final long serialVersionUID  = 3236227875327534698L;
     
     
-/**
- * Cross entropy derivative is
- * 
- * dE/dy = (y-t) / y*(1-y)
- * 
- * Since denominator is same as sigmoid derivative, they are canceled when calculating delta in output layer:
- * delta = dE/dy * dy/ds = y - t
- * 
- * See 
- *     http://neuralnetworksanddeeplearning.com/chap3.html#introducing_the_cross-entropy_cost_function
- *     http://peterroelants.github.io/posts/neural_network_implementation_intermezzo01/
- * 
- */
+    /**
+     * The output errors returned by {@link #addPatternError}.
+     *
+     * @serial
+     */
     private TensorBase outputErrorTsr; // moze biti 1D ili 2D    
+    /**
+     * Only used for {@code Tensor4D} batches.
+     *
+     * @serial
+     */
     private TensorBase patternLossTsr;    
+    /**
+     * The sum of {@code t ln(y) + (1 - t) ln(1 - y)} since the last reset;
+     * negative or 0.
+     *
+     * @serial
+     */
     private float totalError;
+    /**
+     * The number of samples added since the last reset.
+     *
+     * @serial
+     */
     private float patternCount=0;    
+    /**
+     * The regularization term. Not used by {@link #getTotal()}.
+     *
+     * @serial
+     */
     private float regularizationSum = 0;
+    /**
+     * The output layer of the network. Not used after construction.
+     *
+     * @serial
+     */
     private OutputLayer outputLayer;
+    /**
+     * {@code t ln(y) + (1 - t) ln(1 - y)} of the last single sample.
+     *
+     * @serial
+     */
     private float patternLoss=0;      
+    /**
+     * The batch size of the network, or 0.
+     *
+     * @serial
+     */
     private int batchSize;
      
+    /**
+     * Creates a binary cross-entropy loss for the given network.
+     * 
+     * @param neuralNet the network; its input and output layers must already
+     *        exist
+     * @throws DeepNettsException if the output layer has more than one
+     *         output
+     */
     public BinaryCrossEntropyLoss(NeuralNetwork neuralNet) {
         if (neuralNet.getOutputLayer().getWidth()>1) throw new DeepNettsException("BinaryCrossEntropyLoss can be only used with networks with single sigmoid output!");
         boolean isBatch = (neuralNet.getInputLayer().getTensorDim()  == 2);
@@ -129,6 +187,13 @@ public class BinaryCrossEntropyLoss implements LossFunction, Serializable {
         return outputError;        
     }
     */
+    /**
+     * {@inheritDoc}
+     * 
+     * @throws RuntimeException if the output is not a {@code Tensor1D},
+     *         {@code Tensor2D} or {@code Tensor4D}
+     * @implNote For a batch, {@link #getPatternLoss()} is not updated.
+     */
     @Override
     public TensorBase addPatternError(TensorBase predictedOutput, TensorBase targetOutput) {
         
@@ -219,21 +284,41 @@ public class BinaryCrossEntropyLoss implements LossFunction, Serializable {
     }
     
     
+    /**
+     * Returns {@code t ln(y) + (1 - t) ln(1 - y)} for the last single
+     * sample. This is the negative of its loss, so it is 0 or less.
+     * 
+     * @return the value for the last single sample
+     */
     @Override
     public float getPatternLoss() {
         return patternLoss;
     }     
     
+    /**
+     * Stores the regularization term. {@link #getTotal()} does not use it.
+     * 
+     * @param regSum the regularization term
+     */
     @Override
     public void addRegularizationSum(final float regSum) {
        regularizationSum = regSum;
     }       
        
+    /**
+     * Returns {@code -sum(t ln(y) + (1 - t) ln(1 - y)) / N} over all
+     * samples since the last reset, without the regularization term.
+     * 
+     * @return the total loss, or {@code NaN} if no sample was added
+     */
     @Override
     public float getTotal() {
         return  -totalError / patternCount;
     }
     
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void reset() {
         totalError = 0;

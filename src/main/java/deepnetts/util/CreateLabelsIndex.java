@@ -24,10 +24,20 @@ package deepnetts.util;
 import java.io.IOException;
 
 /**
+ * Developer script: writes {@code labels.txt} for an image folder with
+ * {@link ImageSetUtils#createLabelsIndex}.
  *
-
+ * @apiNote A developer script: its folders are fixed in the code, so it
+ *          only runs on the author's machine. Use it as an example.
+ * @since 4.0.0
  */
 public class CreateLabelsIndex {
+    /**
+     * Runs the script.
+     *
+     * @param args not used
+     * @throws IOException if a file can't be read or written
+     */
     public static void main(String[] args) throws IOException {
         ImageSetUtils.createLabelsIndex("D:\\datasets\\cifar10\\train");
         //ImageSetUtils.createLabelsIndex("D:\\datasets\\clouds\\swimcat");

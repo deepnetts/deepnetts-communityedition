@@ -38,153 +38,306 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Backpropagation training algorithm for feed forward and convolutional neural networks.
- * Backpropagation is a supervised machine learning algorithm which iteratively
- * reduces prediction error, by looking for the minimum of loss function.
+ * Trains a network with <a href="https://www.deepnetts.com/cookbook/glossary/#backpropagation">backpropagation</a>
+ * and an optimizer. Every network creates one; get it with
+ * {@code net.getTrainer()}, set the options and call
+ * {@code net.train(trainingSet)}.
  *
- * @see FeedForwardNetwork
- * @see ConvolutionalNetwork
- * @see LossFunction
- * @see OptimizerType
-
+ * <p>For each epoch the trainer goes through the training set. For each
+ * sample (or batch) it sets the input, which runs the forward pass, gets
+ * the output errors from the loss function, runs the backward pass and
+ * applies the weight changes. After each epoch it computes the training
+ * loss and accuracy (and, with a validation set, the validation loss and
+ * accuracy), logs them, sends {@code EPOCH_FINISHED} to the listeners and
+ * checks the stop conditions: see the package description.
+ *
+ * <table class="striped">
+ *   <caption>Main settings and their defaults</caption>
+ *   <thead>
+ *     <tr><th scope="col">Setter</th><th scope="col">Default</th></tr>
+ *   </thead>
+ *   <tbody>
+ *     <tr><th scope="row">{@link #setStopEpochs(long)}</th>
+ *         <td>100,000</td></tr>
+ *     <tr><th scope="row">{@link #setStopError(float)}</th><td>0.01</td></tr>
+ *     <tr><th scope="row">{@link #setStopAccuracy(float)}</th><td>1.0</td></tr>
+ *     <tr><th scope="row">{@link #setLearningRate(float)}</th>
+ *         <td>0.01</td></tr>
+ *     <tr><th scope="row">{@link #setOptimizer(OptimizerType)}</th>
+ *         <td>{@code SGD}</td></tr>
+ *     <tr><th scope="row">{@link #setMomentum(float)}</th><td>0.5</td></tr>
+ *     <tr><th scope="row">{@link #setShuffle(boolean)}</th>
+ *         <td>{@code false}</td></tr>
+ *     <tr><th scope="row">{@link #setEarlyStopping(boolean)}</th>
+ *         <td>{@code false}</td></tr>
+ *   </tbody>
+ * </table>
+ *
+ * @apiNote "Accuracy" is the {@code ACCURACY} value of
+ * {@link deepnetts.eval.ClassifierEvaluator} for a classifier (with more
+ * than two classes this is not the share of correct predictions; see that
+ * class) and the
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#r-squared-r2">coefficient of determination (R squared)</a>
+ * for regression. Computing it
+ * runs the network over the whole training set once more after every
+ * epoch.
+ *
+ * @see deepnetts.net.train.opt
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#training">Glossary: training</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#epoch">Glossary: epoch</a>
+ * @since 4.0.0
  */
 public class BackpropagationTrainer implements Trainer, Serializable {
 
     /**
-     * Training stops when this number of epochs is reached regardless
-     * of the total network error.
-     * One epoch represents one pass of the entire training set.
+     * The most epochs to train; see {@link #setStopEpochs(long)}.
+     *
+     * @serial
      */
     private long maxEpochs = 100000L;
 
     /**
-     * Training stops once total training error has reached this value.
+     * The loss at which training stops; see {@link #setStopError(float)}.
+     *
+     * @serial
      */
     private float stopError = 0.01f;
 
     /**
-     * Global learning rate, which controls the step size for the weights adjustment.
-     * Effectively a percent of error used to change weight.
+     * The learning rate given to every layer when training starts.
+     *
+     * @serial
      */
     private float learningRate = 0.01f;
     
+    /**
+     * The dropout rate given to fully connected layers, or 0 for none.
+     *
+     * @serial
+     */
     private float dropout;
 
     /**
-     * Optimization algorithm type
+     * The optimizer that every layer uses.
+     *
+     * @serial
      */
     private OptimizerType optType = OptimizerType.SGD;
 
     /**
-     * Global momentum parameter
+     * The momentum given to every layer; used by the momentum optimizer.
+     *
+     * @serial
      */
     private float momentum = 0.5f;
 
     /**
-     * Set to true to use batch mode training
+     * Whether the last training used batches; set from the data.
+     *
+     * @serial
      */
     private boolean batchMode = false;
 
     /**
-     * Size of mini batch. When full batch is used, this equals training set size
+     * The batch size of the last training; set from the data.
+     *
+     * @serial
      */
     private int batchSize;
 
     /**
-     * Flag to stop training
+     * Whether training should stop after the current sample or epoch.
+     *
+     * @serial
      */
     private boolean stopTraining = false;
 
     /**
-     * Current training epoch
+     * The current epoch, counted from 1.
+     *
+     * @serial
      */
     private int epoch;
 
     /**
-     * Value of loss function calculated on validation set
+     * The validation loss of the last epoch.
+     *
+     * @serial
      */
     private float valLoss=0;
 
+    /**
+     * The training and validation accuracy of the last epoch.
+     *
+     * @serial
+     */
     private float trainAccuracy=0, valAccuracy=0;
+    /**
+     * The training accuracy at which training stops.
+     *
+     * @serial
+     */
     private float stopAccuracy = 1;
 
+    /**
+     * The training loss of the last epoch.
+     *
+     * @serial
+     */
     private float totalTrainingLoss;
 
     /**
-     * Shuffle training set before each epoch during training.
+     * Whether to shuffle the training set before each epoch.
+     *
+     * @serial
      */
     private boolean shuffle = false;
 
     
     /**
-     * A neural network to train.
+     * The network this trainer trains.
+     *
+     * @serial
      */
     private NeuralNetwork<?> neuralNet;
 
+    /**
+     * The training set of the current training.
+     */
     private transient DataSet<? extends MLDataItem> trainingSet;
 
+    /**
+     * The validation set, or {@code null}. It is kept between trainings.
+     */
     private transient DataSet<? extends MLDataItem> validationSet;
 
+    /**
+     * The network's loss function, read when training starts.
+     *
+     * @serial
+     */
     private LossFunction lossFunction;
 
+    /**
+     * Whether to save the network every {@link #snapshotEpochs} epochs.
+     *
+     * @serial
+     */
     private boolean trainingSnapshots = false;
+    /**
+     * How often, in epochs, to save a snapshot.
+     *
+     * @serial
+     */
     private int snapshotEpochs = 5;    
+    /**
+     * The start of the snapshot file names.
+     *
+     * @serial
+     */
     private String snapshotPath = ""; // snapshot path    
       
     /**
-     * Use early stopping setting.
+     * Whether early stopping is on.
+     *
+     * @serial
      */
     private boolean earlyStopping = false;
 
     /**
-     * How many epochs for early stopping checkpoint.
+     * How often, in epochs, early stopping checks the loss.
+     *
+     * @serial
      */
     private int checkpointEpochs=1;
 
     /**
-     * Min delta between checkpoints to continue training
+     * The smallest loss decrease that early stopping counts as progress.
+     *
+     * @serial
      */
     private float earlyStoppingMinLossChange=0.0001f;
 
     /**
-     * How many checkpoints to wait before stopping training
+     * How many checks without progress stop the training.
+     *
+     * @serial
      */
     private int earlyStoppingPatience = 3;
+    /**
+     * Checks without progress so far. It is not reset between trainings.
+     *
+     * @serial
+     */
     private int earlyStoppingCheckpointCount = 0; // checkpoint counter during training
 
+    /**
+     * The loss at the previous early stopping check.
+     *
+     * @serial
+     */
     private float prevCheckpointLoss=0;
 
 
     //private transient Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> eval = new ClassifierEvaluator();
 
     //regularization l1 or l2 add to loss
+    /**
+     * The L2 and L1 regularization factors given to every layer.
+     *
+     * @serial
+     */
     private float regL2=0, regL1=0;
     
+    /**
+     * The training loss of the last 10 epochs.
+     *
+     * @serial
+     */
     private LinkedList<Float> lossHistory = new LinkedList<>(); // mozda linked queue duzine zadate
     
+    /**
+     * How fast the loss fell over the last 3, 5 and 10 epochs, for logging.
+     *
+     * @serial
+     */
     private float[] avgConvergenceSpeeed = new float[3];
 
 
+    /**
+     * The listeners. They are not saved with the network.
+     */
     private transient List<TrainingListener> listeners = new ArrayList<>(); // TODO: add WeakReference for all listeners
 
+    /**
+     * Whether to log the convergence speed each epoch.
+     *
+     * @serial
+     */
     private boolean extendedLogging = false;
     
     private static final Logger LOGGER = Logger.getLogger(DeepNetts.class.getName());
 
 
     /**
-     * Creates an instance of BackpropagationTrainer for the given neural network to train.
-     * @param neuralNet neural network to train using this instance of backpropagation algorithm
+     * Creates a trainer for the given network. Networks create their own
+     * trainer; you don't need this constructor.
+     *
+     * @param neuralNet the network to train
      */
     public BackpropagationTrainer(NeuralNetwork neuralNet) {
         this.neuralNet = neuralNet;
     }
 
     /**
-     * Creates an instance of BackpropagationTrainer with the given properties.
-     * 
-     * @param prop key,value pairs of properties for backpropagation
-     */    
+     * Creates a trainer from settings, without a network.
+     *
+     * @apiNote A trainer created this way has no network, so {@code train}
+     * throws {@code NullPointerException}. It is only useful as a holder of
+     * settings.
+     *
+     * @param prop the settings; see {@link #setProperties(Properties)}
+     */
     public BackpropagationTrainer(Properties prop) {
         setProperties(prop); // all this should be done in setProperties
         // a kako ovaj setuje neuronsku mrezu sa setN
@@ -197,13 +350,18 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
     
     /**
-     * Runs training using given training and validation sets.
-     * Training set is used to train model, while validation set is used to check model evaluation metrics during the training.
-     * with unseen data in order to prevent over-fitting.
-     * Note that validation set is different from test set which is used after the training in order to evaluate trained model.
-     * 
-     * @param trainingSet set of example data to train the network
-     * @param validationSet set of example data to validate the network during the training
+     * Trains the network and, after each epoch, measures the loss and
+     * accuracy on the validation set too. Early stopping then uses the
+     * validation loss.
+     *
+     * @implNote The validation set is kept: later calls to
+     * {@link #train(DataSet)} still use it.
+     *
+     * @param trainingSet the examples to learn from
+     * @param validationSet examples not used for learning, to measure how
+     *        well the network does on new data
+     * @throws IllegalArgumentException if the training set is {@code null}
+     *         or empty
      */
     public void train(DataSet<MLDataItem> trainingSet, DataSet<MLDataItem> validationSet) {
         this.validationSet = validationSet;
@@ -211,9 +369,17 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
     
     /**
-     * Run training using given training set, and split part of it to use as a validation set.
-     * @param trainingSet set of example data  to train the network
-     * @param valSplit percent of training set to use as a validation set, value between 0 and 1, commonly something like 0.1, 0.2
+     * Splits the given data into a training set and a validation set, then
+     * trains as {@link #train(DataSet, DataSet)} does.
+     *
+     * @implNote Splitting shuffles the given data set in place. Part sizes
+     * are rounded down, so an item may be left out of both parts.
+     *
+     * @param trainingSet the data to split
+     * @param valSplit the share of the data to use for validation, such as
+     *        0.2 for 20%
+     * @throws IllegalArgumentException if {@code valSplit} is not between 0
+     *         and 1
      */
     public void train(DataSet<?> trainingSet, double valSplit) {
         DataSet[] trainValSets = (DataSet[]) trainingSet.split(1-valSplit, valSplit);
@@ -222,10 +388,24 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }    
 
     /**
-     * Runs training using specified training set.
-     * Training is an iterative procedure during which network's internal parameters(weights) are adjusted in order to minimize prediction error for the given example data in training set.
-     * 
-     * @param trainingSet set of example data to train the network
+     * Trains the network on the given examples until a stop condition is
+     * met. Calling it again continues from the current weights.
+     *
+     * <p>When training starts, the trainer gives every layer the learning
+     * rate, momentum, optimizer, regularization and dropout set here. It
+     * chooses batch mode if the targets are {@code Tensor2D}. When it ends,
+     * the network is in inference mode, and for an {@code ImageSet} the
+     * network gets the image preprocessing of the data set.
+     *
+     * @implNote If the loss becomes {@code NaN}, training stops; the weights
+     * stay {@code NaN} and {@link #getTrainingLoss()} returns the previous
+     * loss. The trainer also stores each sample's loss in the data set, with
+     * {@code setError} on each item.
+     *
+     * @param trainingSet the examples; their inputs and targets must match
+     *        the network's input and output layers
+     * @throws IllegalArgumentException if the training set is {@code null}
+     *         or empty
      */
     @Override
     public void train(DataSet<? extends MLDataItem> trainingSet) {
@@ -483,26 +663,21 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Returns the setting for maximum number of training epochs(iterations).
-     * Training stops when the specified number of training epochs or error threshold (stopError) is reached
-     * 
-     * @return max training epochs
+     * Returns the most epochs that training runs.
+     *
+     * @return the number of epochs
      */
     public long getMaxEpochs() {
         return maxEpochs;
     }
     
     /**
-     * Sets maximum number of training epochs(iterations) for training the network.
-     * Epoch is a single pass of all trainings examples from the training set.
-     * The training will stop after the specified number of epochs, 
-     * if the network does not reach some other stopping condition before (like error threshold).
-     * 
-     * @param maxEpochs the maximum number of training epochs(iterations) for training the network
+     * Sets the most epochs that training runs.
+     *
+     * @param maxEpochs the number of epochs
      * @return this trainer
-     * 
-     * @see BackpropagationTrainer#stopError
-     * @deprecated Use setStopEpochs instead
+     * @throws IllegalArgumentException if {@code maxEpochs} is not positive
+     * @deprecated Use {@link #setStopEpochs(long)}, which does the same.
      */
     @Deprecated
     public BackpropagationTrainer setMaxEpochs(long maxEpochs) {
@@ -513,43 +688,41 @@ public class BackpropagationTrainer implements Trainer, Serializable {
         return this;
     }
     /**
-     * Sets number of epochs/iterations to run the training.
-     * When this number of epochs is reached the training will stop, if target accuracy has not been reached before.
-     * 
-     * @param stopEpochs number of epochs after which training will stop
+     * Sets the most epochs that training runs. The default is 100,000.
+     *
+     * @param stopEpochs the number of epochs
      * @return this trainer
-     * 
-     * @see BackpropagationTrainer#stopError
+     * @throws IllegalArgumentException if {@code stopEpochs} is not positive
      */
     public BackpropagationTrainer setStopEpochs(long stopEpochs) {
         return setMaxEpochs(stopEpochs);
     }
     
     /**
-     * Returns the setting for the stopping error threshold.
-     * The training stops when total network error reaches this value.
-     * @return stop error threshold
+     * Returns the stop error, the same as {@link #getStopError()}.
+     *
+     * @return the stop error
      */
     public float getMaxError() {
         return stopError;
     }
     
     /**
-     * Alias for getMaxError().
-     * @return 
+     * Returns the loss at or below which training stops.
+     *
+     * @return the stop error
      */
     public float getStopError() {
         return stopError;
     }
 
     /**
-     * Sets stopping error threshold for this training.
-     * The training will stop when/if training error reach this value.
-     * This method will be deprecated and setStopError method should be used instead, as more intuitive.
-     * 
-     * @param maxError maximum error threshold
+     * Sets the loss at or below which training stops.
+     *
+     * @param maxError the stop error
      * @return this trainer
-     * @deprecated Use setStopError instead
+     * @throws IllegalArgumentException if {@code maxError} is negative
+     * @deprecated Use {@link #setStopError(float)}, which does the same.
      */
     @Deprecated
     public BackpropagationTrainer setMaxError(float maxError) {
@@ -559,11 +732,17 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     
     
     /**
-     * The training stops when/if training error reach this value.
-     * 
-     * @param stopError value of training error to stop the training
+     * Sets the loss at or below which training stops. The default is 0.01.
+     *
+     * @apiNote The right value depends on the loss and on the scale of the
+     * targets. With the mean squared error and targets between 0 and 1, the
+     * default is often reached in the first epochs, long before the network
+     * is good. Use 0 to stop only by epochs, accuracy or early stopping.
+     *
+     * @param stopError the stop error
      * @return this trainer
-     */    
+     * @throws IllegalArgumentException if {@code stopError} is negative
+     */
     public BackpropagationTrainer setStopError(float stopError) {
         if (stopError < 0) {
             throw new IllegalArgumentException("Stop error cannot be negative: " + stopError);
@@ -573,10 +752,24 @@ public class BackpropagationTrainer implements Trainer, Serializable {
         return this;
     }    
 
+    /**
+     * Returns the training accuracy at or above which training stops.
+     *
+     * @return the stop accuracy
+     */
     public float getStopAccuracy() {
         return stopAccuracy;
     }
 
+    /**
+     * Sets the training accuracy at or above which training stops. The
+     * default, 1.0, stops a classifier as soon as it gets every training
+     * sample right. For regression this is compared with R squared.
+     *
+     * @param stopAccuracy the stop accuracy; a value above 1 turns this
+     *        condition off
+     * @return this trainer
+     */
     public BackpropagationTrainer setStopAccuracy(float stopAccuracy) {
         this.stopAccuracy = stopAccuracy;
         return this;
@@ -585,13 +778,15 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     
 
     /**
-     * Learning rate controls the step size as a percent of the error to use
-     * for adjusting internal parameters(weights) of the neural network.
-     * With too large values training may cannot be completed and error will grow, 
-     * while with too small values training might last too long or get stuck in local minimum.
-     * Commonly used default value for this setting is 0.01, which practically means that 1% of the error will be used for weight modification.
-     * @param learningRate a value in range (0, 1), where 0.01 is being used as a default initial value
+     * Sets the learning rate, how big the weight changes are. The default is
+     * 0.01. The right value depends on the optimizer; see
+     * {@link deepnetts.net.train.opt}.
+     *
+     * @param learningRate the learning rate
      * @return this trainer
+     * @throws IllegalArgumentException if {@code learningRate} is not greater
+     *         than 0, or is greater than 1
+     * @see <a href="https://www.deepnetts.com/cookbook/glossary/#learning-rate">Glossary: learning rate</a>
      */
     public BackpropagationTrainer setLearningRate(float learningRate) {
         if (learningRate <= 0) {
@@ -607,31 +802,35 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Learning rate controls the step size as a percent of the error to use
-     * for adjusting internal parameters(weights) of the neural network.
-     * With too large values training may cannot be completed and error will grow, 
-     * while with too small values training might last too long or get stuck in local minimum.
-     * Commonly used default value for this setting is 0.01, which practically means that 1% of the error will be used for weight modification.
-     * @return 
-     */    
+     * Returns the learning rate. With learning rate decay, this is the
+     * current, decayed value.
+     *
+     * @return the learning rate
+     */
     public float getLearningRate() {
         return learningRate;
     }    
 
     /**
-     * Returns a neural network trained by this trainer.
-     * @return instance of a neural network trained by this trainer
+     * Returns the network this trainer trains.
+     *
+     * @return the network
      */
     public NeuralNetwork<?> getNeuralNetwork() {
         return neuralNet;
     }
     
     /**
-     * Updates learning rate for all layers during the learning rate decay.
-     * Used by LearningRateDecay technique.
-     * 
-     * @param learningRate a value of learning rate to set for all layers
-     * @see LearningRateDecay
+     * Changes the learning rate during training, in this trainer, every layer
+     * and every optimizer. {@link deepnetts.net.train.opt.LearningRateDecay}
+     * calls this method after each epoch.
+     *
+     * @implNote In a {@link deepnetts.net.ConvolutionalNetwork} this method
+     * throws {@code NullPointerException}, because the flatten layer has no
+     * optimizer. So learning rate decay can't be used with a convolutional
+     * network.
+     *
+     * @param learningRate the new learning rate
      */
     public void updateLearningRate(float learningRate) {
         this.learningRate = learningRate;
@@ -644,11 +843,18 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
     
     /**
-     * Learning rate decay lowers the learning rate with each epoch by devayRate factor,
-     * which may improve error lowering the error.
-     * 
-     * @param decayRate
+     * Lowers the learning rate after every epoch, to
+     * {@code learningRate / (1 + decayRate * epoch)}.
+     *
+     * @apiNote Call {@link #setLearningRate(float)} first. The decay starts
+     * from the learning rate set when this method is called; a learning rate
+     * set afterward is replaced by the decayed one after the first epoch.
+     * Calling this method twice adds a second decay.
+     *
+     * @param decayRate how fast the learning rate falls; 0.5 halves it by
+     *        epoch 2
      * @return this trainer
+     * @see deepnetts.net.train.opt.LearningRateDecay
      */
     public BackpropagationTrainer setLearningRateDecay(float decayRate) {
         LearningRateDecay lrd = new LearningRateDecay(learningRate, decayRate);
@@ -658,8 +864,16 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }    
 
     /**
-     * L2 regularization (sum of squares) is used to prevent overfitting and too large weights.
-     * @param regL2 coefficient for L2 regularization
+     * Sets the L2 regularization factor for every layer: training then also
+     * pulls the weights toward 0, which reduces
+     * <a href="https://www.deepnetts.com/cookbook/glossary/#overfitting">overfitting</a>. A typical value is between
+     * 0.0001 and 0.01. The default, 0, turns it off.
+     *
+     * @implNote When training starts, a value of 0 is not passed to the
+     * layers, so after training with L2 regularization, setting 0 does not
+     * turn it off.
+     *
+     * @param regL2 the factor
      * @return this trainer
      */
     public BackpropagationTrainer setL2Regularization(float regL2) {
@@ -668,8 +882,11 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * L1 regularization (sum of abs values) is used to prevent overfitting and too large weights.
-     * @param regL1 coefficient for L1 regularization
+     * Sets the L1 regularization factor for every layer, which pulls weights
+     * toward exactly 0. If L2 is also set, only L2 is added to the reported
+     * loss. The same note as for {@link #setL2Regularization(float)} applies.
+     *
+     * @param regL1 the factor
      * @return this trainer
      */
     public BackpropagationTrainer setL1Regularization(float regL1) {
@@ -679,16 +896,20 @@ public class BackpropagationTrainer implements Trainer, Serializable {
 
     
     /**
-     * Returns shuffle flag which determines if training set should be shuffled before each epoch.
-     * @return value of the shuffle flag
+     * Returns whether the training set is shuffled before each epoch.
+     *
+     * @return whether to shuffle
      */
     public boolean getShuffle() {
         return shuffle;
     }
 
     /**
-     * Sets shuffle flag which determines if training set should be shuffled before each epoch.
-     * @param shuffle 
+     * Sets whether to shuffle the training set before each epoch, which
+     * usually helps training. The default is {@code false}. It shuffles the
+     * data set itself, in place.
+     *
+     * @param shuffle whether to shuffle
      * @return this trainer
      */
     public BackpropagationTrainer setShuffle(boolean shuffle) {
@@ -711,8 +932,14 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Adds training listener to this trainer.
-     * @param listener object that listens for the events in this trainer
+     * Adds a listener that receives the training events. Adding the same
+     * listener twice has no effect.
+     *
+     * @apiNote Listeners are not saved with the network, so they, and a
+     * learning rate decay, are gone after the network is loaded.
+     *
+     * @param listener the listener
+     * @throws NullPointerException if {@code listener} is {@code null}
      */
     public void addListener(TrainingListener listener) {
         Objects.requireNonNull(listener, "Training listener cannot be null!");
@@ -725,8 +952,9 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Removes training listener from this trainer.
-     * @param listener listener to remove 
+     * Removes a listener.
+     *
+     * @param listener the listener
      */
     public synchronized void removeListener(TrainingListener listener) {
         synchronized(listeners) {        
@@ -734,6 +962,10 @@ public class BackpropagationTrainer implements Trainer, Serializable {
         }
     }
     
+    /**
+     * Removes all listeners, including the ones the trainer added itself for
+     * learning rate decay and for the Adam and AdaDelta optimizers.
+     */
     public synchronized void removeAllListeners() {
         synchronized(listeners) {        
             listeners.clear();
@@ -741,19 +973,20 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }    
 
     /**
-     * In batch mode weights are adjusted after the pass of all examples from the training set,
-     * while in online mode weights are adjusted after each training example.
-     * @see BackpropagationTrainer#setBatchMode(boolean) 
+     * Returns whether the last training used batches.
+     *
+     * @return {@code true} if the targets of the last training set were
+     *         {@code Tensor2D}
      */
     public boolean isBatchMode() {
         return batchMode;
     }
 
     /**
-     * Sets flag whether to use batch mode during the training.
-     * In batch mode weights are adjusted after the pass of all examples from the training set,
-     * while in online mode weights are adjusted after each training example.
-     * @param batchMode
+     * Has no effect on training: {@code train} chooses batch mode from the
+     * targets of the training set.
+     *
+     * @param batchMode ignored by {@code train}
      * @return this trainer
      */
     public BackpropagationTrainer setBatchMode(boolean batchMode) {
@@ -762,17 +995,20 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Batch size is number of training examples after which network's weights are adjusted.
-     * @return 
+     * Returns the batch size of the last training in batch mode.
+     *
+     * @return the number of samples per batch
      */
     public int getBatchSize() {
         return batchSize;
     }
 
     /**
-     * Batch size is number of training examples after which network's weights are adjusted.
-     * @param batchSize
-     * @return 
+     * Has no effect on training in batch mode: {@code train} takes the
+     * batch size from the number of columns of the targets.
+     *
+     * @param batchSize ignored by {@code train} in batch mode
+     * @return this trainer
      */
     public BackpropagationTrainer setBatchSize(int batchSize) {
         this.batchSize = batchSize;
@@ -780,10 +1016,11 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Momentum settings helps to avoid oscillations in weight changes and get more stable and faster training.
-     * It has effect only if momentum optimizer is used.
-     * @param momentum a decimal value greater than zero and less than one
-     * @return 
+     * Sets the momentum, used by the momentum optimizer. The default is 0.5;
+     * 0.9 is common.
+     *
+     * @param momentum the momentum, between 0 and 1
+     * @return this trainer
      */
     public BackpropagationTrainer setMomentum(float momentum) {
         this.momentum = momentum;
@@ -791,25 +1028,27 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Momentum settings helps to avoid oscillations in weight changes and get more stable and faster training.
-     * It has effect only if momentum optimizer is used.
-     * @return 
+     * Returns the momentum.
+     *
+     * @return the momentum
      */
     public float getMomentum() {
         return momentum;
     }
 
     /**
-     * Stops the training.
+     * Stops training after the current sample (or batch). It is safe to call
+     * from a listener or from another thread.
      */
     public void stop() {
         stopTraining = true;
     }
 
     /**
-     * Total training error/loss at the current epoch.
-     * The error is calculated using loss function and is referred to also as a loss.
-     * @return total training error/loss at the current epoch.
+     * Returns the training loss of the last finished epoch: the average loss
+     * over the samples, measured while the weights were changing.
+     *
+     * @return the loss
      */
     public float getTrainingLoss() {
         return totalTrainingLoss;
@@ -817,79 +1056,108 @@ public class BackpropagationTrainer implements Trainer, Serializable {
 
     
     /**
-     * Validation loss is an error calculated using validation set, used to prevent overfitting, and validate architecture and training settings.
-     * @return error/loss calculated usng validation set
+     * Returns the validation loss of the last finished epoch.
+     *
+     * @return the loss, or 0 without a validation set
      */
     public float getValidationLoss() {
         return valLoss;
     }
 
     /**
-     * Accuracy metric which tells us a percent of correct predictions for training set.
-     * @return classification accuracy for the training examples
+     * Returns the training accuracy of the last finished epoch (R squared for
+     * regression).
+     *
+     * @return the accuracy
      */
     public float getTrainingAccuracy() {
         return trainAccuracy;
     }
 
     /**
-     * Accuracy metric which tells us a percent of correct predictions for validation set.
-     * @return classification accuracy for examples in validation set
+     * Returns the validation accuracy of the last finished epoch (R squared
+     * for regression).
+     *
+     * @return the accuracy, or 0 without a validation set
      */
     public float getValidationAccuracy() {
         return valAccuracy;
     }
     
-    /** 
-     * Returns the current training epoch(iteration) of this trainer.
-     * Epoch is one pass of all examples from a training set. 
-     * @return current training epoch
+    /**
+     * Returns the current epoch, counted from 1. After training, it is the
+     * number of epochs trained.
+     *
+     * @return the epoch
      */
     public int getCurrentEpoch() {
         return epoch;
     }
 
     
+    /**
+     * Returns the optimizer type.
+     *
+     * @return the optimizer type
+     */
     public OptimizerType getOptimizer() {
         return optType;
     }
 
+    /**
+     * Sets the optimizer that every layer uses. The default is {@code SGD}.
+     *
+     * @param optimizer the optimizer type
+     * @return this trainer
+     * @see deepnetts.net.train.opt
+     */
     public BackpropagationTrainer setOptimizer(OptimizerType optimizer) {
         this.optType = optimizer;
         return this;
     }
 
     /**
-     * Test set is used after the training to estimate performance of the trained model and generalization ability with new data.
-     * Examples (data) from test set should never be used during the training.
-     * Tests set is commonly generated by splitting all available data in training and test sets in some ratio. 
-     * @return test set - example data not used during the training, that will be used for evaluation/testing of the trained model
+     * Returns the validation set.
+     *
+     * @return the validation set, or {@code null}
      */
     public DataSet<?> getTestSet() {
         return validationSet;
     }
 
     /**
-     * Test set is used after the training to estimate performance of the trained model and generalization ability with new data.
-     * Examples (data) from test set should never be used during the training.
-     * Tests set is commonly generated by splitting all available data in training and test sets in some ratio. 
-     * @param testSet example data not used during the training, that will be used for evaluation/testing of the trained model
+     * Sets the validation set, measured after every epoch. Despite the name,
+     * this is a validation set, not a test set: early stopping uses it.
+     *
+     * @param testSet the validation set, or {@code null} for none
      */
     public void setTestSet(DataSet<MLDataItem> testSet) {
         this.validationSet = testSet;
     }
 
     /**
-     * Early stopping stops training if it starts converging slow, and prevents overfitting.
-     * @return 
+     * Returns whether early stopping is on.
+     *
+     * @return whether early stopping is on
      */
     public boolean getEarlyStopping() {
         return earlyStopping;
     }
 
     /**
-     * Early stopping stops training if it starts converging slow, and prevents overfitting.
-     * @param earlyStopping
+     * Turns early stopping on or off. When it is on, the trainer checks the
+     * loss every {@linkplain #setCheckpointEpochs checkpoint} epochs (the
+     * validation loss if there is a validation set, else the training loss).
+     * If the loss fell by less than the
+     * {@linkplain #setEarlyStoppingMinLossChange minimum change}
+     * {@linkplain #setEarlyStoppingPatience patience} times in a row,
+     * training stops. This prevents
+     * <a href="https://www.deepnetts.com/cookbook/glossary/#overfitting">overfitting</a>.
+     *
+     * @implNote The count is not reset between calls to {@code train}. Once
+     * one training has stopped early, the next one never does.
+     *
+     * @param earlyStopping whether to stop early
      * @return this trainer
      */
     public BackpropagationTrainer setEarlyStopping(boolean earlyStopping) {
@@ -898,9 +1166,11 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Path to use for making snapshots - saving the current state of trained network during
-     * the training in order to be able to restore it from a training point.
-     * @param snapshotPath
+     * Sets the start of the snapshot file names. A snapshot of epoch 5 is
+     * saved to {@code snapshotPath + "_epoch_5.dnet"}.
+     *
+     * @param snapshotPath a path and file name prefix, such as
+     *        {@code "snapshots/iris"}
      * @return this trainer
      */
     public BackpropagationTrainer setSnapshotPath(String snapshotPath) {
@@ -909,26 +1179,29 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Path to use for making snapshots - saving the current state of trained network during
-     * the training in order to be able to restore it from a training point if needed.
-     * @return directory to store snapshots of the neural networks during the training
+     * Returns the start of the snapshot file names.
+     *
+     * @return the path prefix
      */
     public String getSnapshotPath() {
         return snapshotPath;
     }        
     
     /**
-     * On how many epochs to make training snapshots.
-     * @return 
+     * Returns how often, in epochs, a snapshot is saved.
+     *
+     * @return the number of epochs
      */
     public int getSnapshotEpochs() {
         return snapshotEpochs;
     }
 
     /**
-     * On how many epochs to make training snapshots.
-     * @param snapshotEpochs 
-     * @return
+     * Sets how often, in epochs, a snapshot is saved. The default is 5.
+     *
+     * @param snapshotEpochs the number of epochs; must be positive; otherwise
+     *        the result is unspecified
+     * @return this trainer
      */
     public BackpropagationTrainer setSnapshotEpochs(int snapshotEpochs) {
         this.snapshotEpochs = snapshotEpochs;
@@ -936,9 +1209,12 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
         
     /**
-     * Training snapshots save the current state of the trained neural network during
-     * the training in order to be able to restore it from a training point if needed.
-     * @param trainingSnapshots 
+     * Sets whether to save the network to a file during training, so that a
+     * long training can be resumed or an earlier state recovered. Errors
+     * while saving are only logged.
+     *
+     * @param trainingSnapshots whether to save snapshots
+     * @return this trainer
      */
     public BackpropagationTrainer setTrainingSnapshots(boolean trainingSnapshots) {
         this.trainingSnapshots = trainingSnapshots;
@@ -946,29 +1222,29 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }     
     
     /**
-     * Returns true if network creates training snapshots, false otherwise.
-     * Training snapshots save the current state of the trained neural network during
-     * the training in order to be able to restore it from a training point if needed.
-     * @return 
+     * Returns whether snapshots are saved during training.
+     *
+     * @return whether snapshots are saved
      */
     public boolean createsTrainingSnaphots() {
         return trainingSnapshots;
     }
 
     /**
-     * Early stopping stops training if the error/loss start converging to slow.
-     * If the loss change is lower than given value for patience epochs the training will stop.
-     * @return 
+     * Returns the smallest loss decrease that early stopping counts as
+     * progress.
+     *
+     * @return the minimum change
      */
     public float getEarlyStoppingMinLossChange() {
         return earlyStoppingMinLossChange;
     }
 
     /**
-     * Early stopping stops training if the error/loss start converging to slow.
-     * If the loss change is lower than given value for patience epochs the training will stop.
-     * 
-     * @param earlyStoppingMinLossChange
+     * Sets the smallest loss decrease between two checks that early stopping
+     * counts as progress. The default is 0.0001.
+     *
+     * @param earlyStoppingMinLossChange the minimum change
      * @return this trainer
      */
     public BackpropagationTrainer setEarlyStoppingMinLossChange(float earlyStoppingMinLossChange) {
@@ -977,17 +1253,21 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * How many epochs to wait to see if the loss is lowering to slow.
-     * @return 
+     * Returns how many checks in a row without progress stop the training.
+     *
+     * @return the patience
      */
     public int getEarlyStoppingPatience() {
         return earlyStoppingPatience;
     }
 
     /**
-     * How many epochs to wait to see if the loss is lowering to slow.
-     * @param earlyStoppingPatience
-     * @return 
+     * Sets how many checks in a row without progress stop the training. The
+     * default is 3.
+     *
+     * @param earlyStoppingPatience the patience; must be positive;
+     *        otherwise the result is unspecified
+     * @return this trainer
      */
     public BackpropagationTrainer setEarlyStoppingPatience(int earlyStoppingPatience) {
         this.earlyStoppingPatience = earlyStoppingPatience;
@@ -995,17 +1275,21 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
     
     /**
-     * On how many epochs the snapshots of the trained network should be created.
-     * @return 
+     * Returns how often, in epochs, early stopping checks the loss.
+     *
+     * @return the number of epochs
      */
     public int getCheckpointEpochs() {
         return checkpointEpochs;
     }
 
     /**
-     * On how many epochs the snapshots of the trained network should be created.
-     * @param checkpointEpochs
-     * @return 
+     * Sets how often, in epochs, early stopping checks the loss. The default
+     * is 1, every epoch.
+     *
+     * @param checkpointEpochs the number of epochs; must be positive;
+     *        otherwise the result is unspecified
+     * @return this trainer
      */
     public BackpropagationTrainer setCheckpointEpochs(int checkpointEpochs) {
         this.checkpointEpochs = checkpointEpochs;
@@ -1013,9 +1297,17 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }    
 
     /**
-     * Sets properties from available keys in specified prop object.
+     * Sets the settings found in the given properties, using the keys
+     * {@link #PROP_MAX_ERROR}, {@link #PROP_MAX_EPOCHS},
+     * {@link #PROP_LEARNING_RATE}, {@link #PROP_MOMENTUM},
+     * {@link #PROP_BATCH_MODE}, {@link #PROP_BATCH_SIZE} and
+     * {@link #PROP_OPTIMIZER_TYPE}. Missing keys leave a setting unchanged.
+     * Unlike the setters, this method does not check the values.
      *
-     * @param prop
+     * @param prop the settings
+     * @throws IllegalArgumentException if the optimizer is not an
+     *         {@link OptimizerType} name
+     * @throws NumberFormatException if a number can't be parsed
      */
     public final void setProperties(Properties prop) {
         if (prop.getProperty(PROP_MAX_ERROR) != null) this.stopError = Float.parseFloat(prop.getProperty(PROP_MAX_ERROR));
@@ -1032,7 +1324,8 @@ public class BackpropagationTrainer implements Trainer, Serializable {
 
     /**
      * Calculates basic evaluation metric for the given validation set.
-     * For classification problems calculates accuracy, while for regression problems r squared.
+     * For classification problems calculates accuracy, while for regression
+     * problems r squared.
      * @param validationSet
      * @return 
      */
@@ -1046,8 +1339,15 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Dropout is a technique to prevent overfitting, which skips adjusting weights for some neurons with given probability.
-     * @param dropout value between 0.2 and 0.8 which represents probability  to skip adjusting weights
+     * Sets the dropout rate of every fully connected hidden layer: in
+     * training, that share of the layer's outputs is set to 0 at random,
+     * which reduces overfitting.
+     *
+     * @implNote A value of 0 is not passed to the layers, so it does not
+     * turn off dropout set by an earlier training. See also the dropout
+     * scaling note in {@link deepnetts.net.layers.FullyConnectedLayer}.
+     *
+     * @param dropout the share of outputs to drop, such as 0.2
      * @return this trainer
      */
     public BackpropagationTrainer setDropout(float dropout) {
@@ -1056,18 +1356,20 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Dropout is a technique to prevent overfitting, which skips adjusting weights for some neurons with given probability.
-     * @return value between 0.2 and 0.8 which represents probability  to skip adjusting weights
+     * Returns the dropout rate.
+     *
+     * @return the dropout rate, or 0 for none
      */
     public float getDropout() {
         return dropout;
     }
 
     /**
-     * This method needs to be overridden to initialize transient fields after deserialization.
-     * @param ois
-     * @throws ClassNotFoundException
-     * @throws IOException 
+     * Loads a saved trainer, with an empty list of listeners.
+     *
+     * @param ois the stream to read from
+     * @throws ClassNotFoundException if a saved class cannot be found
+     * @throws IOException if reading fails
      */
     private void readObject(ObjectInputStream ois) throws ClassNotFoundException, IOException {       
         ois.defaultReadObject();
@@ -1092,17 +1394,20 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     }
 
     /**
-     * Extended logging includes additional info for debugging the training.
-     * @return 
+     * Returns whether each epoch's log line includes the convergence speed.
+     *
+     * @return whether extended logging is on
      */
     public boolean getExtendedLogging() {
         return extendedLogging;
     }
 
     /**
-     * Extended logging includes additional info for debugging the training.
-     * 
-     * @param extendedLogging 
+     * Sets whether each epoch's log line includes how fast the loss fell
+     * over the last 3, 5 and 10 epochs. It has no effect with a validation
+     * set.
+     *
+     * @param extendedLogging whether to log more
      */
     public void setExtendedLogging(boolean extendedLogging) {
         this.extendedLogging = extendedLogging;
@@ -1111,37 +1416,37 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     // move this to interface XXXConstants ?
     
     /**
-     * Name of the maxError property
+     * Property key for the stop error.
      */
     public static final String PROP_MAX_ERROR = "maxError";
     
     /**
-     * Name of the maxEpochs property
+     * Property key for the most epochs.
      */
     public static final String PROP_MAX_EPOCHS = "maxEpochs";
     
     /**
-     * Name of the learningRate property
-     */    
+     * Property key for the learning rate.
+     */
     public static final String PROP_LEARNING_RATE = "learningRate";
     
     /**
-     * Name of the momentum property
-     */    
+     * Property key for the momentum.
+     */
     public static final String PROP_MOMENTUM = "momentum";
     
     /**
-     * Name of the batchMode property
-     */    
+     * Property key for batch mode, which {@code train} ignores.
+     */
     public static final String PROP_BATCH_MODE = "batchMode";
     
     /**
-     * Name of the batchSize property
-     */    
+     * Property key for the batch size, which {@code train} ignores.
+     */
     public static final String PROP_BATCH_SIZE = "batchSize";     
     
     /**
-     * Name of the optimizer property
+     * Property key for the optimizer, an {@link OptimizerType} name.
      */
     public static final String PROP_OPTIMIZER_TYPE = "optimizer";  // for mini batch
 

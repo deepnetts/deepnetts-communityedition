@@ -59,7 +59,26 @@ import javax.imageio.ImageIO;
 import javax.visrec.ml.data.DataSet;
 
 /**
- * Data set with images that will be used to train convolutional neural network.
+ * A data set of labeled images of one size, for training a convolutional
+ * network.
+ *
+ * <p>The simplest way to create one is from a folder with one subfolder
+ * per label:
+ * <pre>{@code
+ * // data/train/cat/*.png, data/train/dog/*.png
+ * ImageSet images = new ImageSet(64, 64, "data/train");
+ * }</pre>
+ * Images of another size are scaled to the set's size. The labels become
+ * the target column names, in order, and each image's target is the
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#one-hot-encoding">one-hot</a> vector of its label. The
+ * label {@code negative} gets all zeros, for images that belong to no
+ * class.
+ *
+ * <p>The options (scaling, grayscale and the augmentation options) only
+ * affect images loaded after they are set.
+ *
+ * @see ExampleImage
+ * @since 4.0.0
  */
 public class ImageSet extends TabularDataSet<ExampleImage> {
 
@@ -87,10 +106,11 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     private boolean flipHorizontal, brightness, grayscale, translate;
 
     /**
-     * Creates empty image set for images of specified size.
-     * 
-     * @param imageWidth
-     * @param imageHeight 
+     * Creates an empty image set. Load the labels before the images; see
+     * {@link #loadLabels(String)} and {@link #loadImages(String)}.
+     *
+     * @param imageWidth the width of every image
+     * @param imageHeight the height of every image
      */
     public ImageSet(int imageWidth, int imageHeight) {
         super();
@@ -99,13 +119,20 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     }
 
     /**
-     * Creates image set with images from specified directory path.
-     * 
-     * @param imageWidth all images in set will be scaled to this width
-     * @param imageHeight  all images in set will be scaled to this height
-     * @param imageDirPath path to the root directory which contains subdirectories with images 
-     * @throws java.io.IOException 
-     */    
+     * Creates an image set and loads all images from a folder with one
+     * subfolder per label.
+     *
+     * <p>If the folder has no {@code labels.txt}, one is written with the
+     * sorted subfolder names, without {@code negative}. If it has no
+     * {@code index.txt}, one is written that lists every image. Both files
+     * are then loaded.
+     *
+     * @param imageWidth the width every image is scaled to
+     * @param imageHeight the height every image is scaled to
+     * @param imageDirPath the folder
+     * @throws DeepNettsException if no images could be loaded
+     * @throws IOException if a file cannot be read or written
+     */
     public ImageSet(int imageWidth, int imageHeight, String imageDirPath) throws IOException {
         super();
         this.imageWidth = imageWidth;
@@ -129,11 +156,13 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     final private Object LOCK = new Object();
 
     /**
-     * Adds an example image that will be used to train deep learning model to this set.
-     * 
-     * @param exImage holds raw image pixel data and corresponding image label
-     * @return this instance of ImageSet
-     * @throws DeepNettsException if image is empty or has wrong dimensions.
+     * Adds an image, if it has this set's width and height. Safe to call
+     * from several threads.
+     *
+     * @param exImage the image
+     * @return this image set
+     * @throws DeepNettsException if {@code exImage} is {@code null}
+     * @implNote An image of another size is skipped without a warning.
      */
     @Override
     public DataSet<ExampleImage> add(ExampleImage exImage) throws DeepNettsException {
@@ -150,21 +179,38 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     }
 
     /**
-     * Loads images from the specified image index file.
-     * @param imageIdxFile txt file with list of images
-     * 
-     * @throws FileNotFoundException 
+     * Loads the images listed in an index file. See
+     * {@link #loadImages(File)}.
+     *
+     * @param imageIdxFile the index file name
+     * @throws FileNotFoundException declared, but a missing file is reported
+     *         with {@code DeepNettsException}
      */
     public void loadImages(String imageIdxFile) throws FileNotFoundException {
         loadImages(new File(imageIdxFile));
     }
 
     /**
-     * Loads example images with corresponding labels from the specified file.
+     * Loads the images listed in an index file.
      *
-     * @param imageIdxFile Plain text file that contains space delimited image
-     * paths and labels
-     * @throws java.io.FileNotFoundException if imageIdxFile was not found
+     * <p>Each line of the index file is an image path, relative to the index
+     * file's folder, then the delimiter and the label. Without a label, the
+     * image's folder name is the label. Files that are not images are
+     * skipped. Each image is scaled (if scaling is on), converted to
+     * grayscale and inverted if those options are on, and added with its
+     * augmented copies.
+     *
+     * @param imageIdxFile the index file; its path must include a folder,
+     *        otherwise the result is unspecified
+     * @throws DeepNettsException if the labels are not loaded yet, a line has
+     *         more than two parts, a file cannot be read, or no image was
+     *         loaded
+     * @throws FileNotFoundException declared, but a missing file is reported
+     *         with {@code DeepNettsException}
+     * @throws NullPointerException if {@code imageIdxFile} is {@code null}
+     * @implNote All images are read into memory before they are processed,
+     *           and processing uses several threads, so the order of the
+     *           images differs between runs.
      */
     public void loadImages(File imageIdxFile) throws FileNotFoundException {
         // TODO: First load entire image index, then load and preprocess image in
@@ -255,12 +301,15 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     }
 
     /**
-     * Loads specified number of example images with corresponding labels from
-     * the specified file.
+     * Loads the images listed in the first lines of an index file. See
+     * {@link #loadImages(File)}.
      *
-     * @param imageIdxFile Plain text file which contains space delimited image
-     * file paths and label
-     * @param numOfImages number of images to load
+     * @param imageIdxFile the index file
+     * @param numOfImages the number of lines to read
+     * @throws DeepNettsException if the labels are not loaded yet, a line has
+     *         more than two parts, a file cannot be read, or no image was
+     *         loaded
+     * @throws NullPointerException if {@code imageIdxFile} is {@code null}
      */
     public void loadImages(File imageIdxFile, int numOfImages) throws DeepNettsException {
         Objects.requireNonNull(imageIdxFile, "Index file cannot be null!");
@@ -517,18 +566,32 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
         return returnArr;
     }
 
+    /**
+     * Returns the number of labels, which is the number of network outputs.
+     *
+     * @return the number of labels; the labels must be loaded, otherwise the
+     *         result is unspecified
+     */
     public int getLabelsCount() {
         return columnNames.length;
     }
 
     /**
-     * Splits data set into several parts specified by the input parameter
-     * partSizes. Values of partSizes parameter represent the sizes of data set
-     * parts that will be returned. Part sizes are integer values that represent
-     * percents, cannot be negative or zero, and their sum must be 100
+     * Shuffles this image set and splits it into parts of the given sizes.
      *
-     * @param partSizes sizes of the parts in percents
-     * @return parts of the data set of specified size
+     * <p>Each part gets {@code (int) (size * fraction)} images. The parts get
+     * this set's labels, mean and the invert and zero-mean settings, but not
+     * the other options.
+     *
+     * @param partSizes the fraction for each part, at least two, each greater
+     *        than 0; must add up to at most 1, otherwise the result is
+     *        unspecified
+     * @return the parts, which share their images with this set
+     * @throws IllegalArgumentException if fewer than two fractions are given
+     *         or a fraction is 0 or negative
+     * @implNote The sum of the fractions is kept in an {@code int}, so the
+     *           check almost never fires: {@code split(0.7, 0.7)} throws
+     *           {@code IndexOutOfBoundsException} instead.
      */
     @Override
     public ImageSet[] split(double... partSizes) {
@@ -575,24 +638,26 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     }
 
     /**
-     * Loads and returns image labels to train neural network from the specified
-     * file. These labels will be used to label network's outputs.
+     * Loads the labels from a file. See {@link #loadLabels(File)}.
      *
-     * @param filePath
-     * @return
-     * @throws DeepNettsException
+     * @param filePath the file name
+     * @return the labels
+     * @throws DeepNettsException if the file cannot be read or a label
+     *         contains a space
      */
     public String[] loadLabels(String filePath) throws DeepNettsException {
         return loadLabels(new File(filePath));
     }
 
     /**
-     * Loads and returns image labels to train neural network from the specified
-     * file.These labels will be used to label network's outputs.
+     * Loads the labels from a file with one label per line, and makes them
+     * the target column names. The order of the labels is the order of the
+     * network outputs.
      *
-     * @param file file to load labels from
-     * @return
-     * @throws DeepNettsException
+     * @param file the file
+     * @return the labels (the stored array)
+     * @throws DeepNettsException if the file cannot be read or a label
+     *         contains a space
      */
     public String[] loadLabels(File file) throws DeepNettsException {
         try ( BufferedReader br = new BufferedReader(new FileReader(file))) {
@@ -620,10 +685,16 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     }
 
     /**
-     * Applies zero mean normalization to entire dataset, and returns mean
-     * tensor.
+     * Subtracts the mean image from every image, in place, so that the pixel
+     * values are centered around 0.
      *
-     * @return mean Tensor for the entire dataset
+     * <p>If more images are loaded later, this method runs again over all
+     * images.
+     *
+     * @return the mean image, a (3, height, width) tensor
+     * @apiNote Apply the same mean to every image you predict on.
+     * @implNote Works only for 3-channel images; with grayscale images it
+     *           throws {@code ArrayIndexOutOfBoundsException}.
      */
     public TensorBase zeroMean() {
         zeroMeanPixels = true;
@@ -647,6 +718,12 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
         return mean;
     }
     
+    /**
+     * Subtracts the mean of each color channel from every image, in place.
+     *
+     * @return the three channel means, as a (3, 1, 1) tensor
+     * @implNote Works only for 3-channel images.
+     */
     public TensorBase zeroMeanPerChannel() {
         zeroMeanPixels = true;
         
@@ -706,6 +783,16 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
 // racunaj total mean and total std - izracunaj po skracenoj formuli za sve kanale
     // https://kozodoi.me/blog/20210308/compute-image-stats
     // https://www.thoughtco.com/sum-of-squares-formula-shortcut-3126266
+    /**
+     * Meant to <a href="https://www.deepnetts.com/cookbook/glossary/#standardization">standardize</a> each color
+     * channel: subtract its mean and divide by its standard deviation.
+     *
+     * @return a (3, 1, 1) tensor of zeros
+     * @implNote Not working yet: the standard deviation is computed wrongly
+     *           and the division is repeated for every pixel, so the values
+     *           end up far from a standard deviation of 1; the returned
+     *           tensor is not filled. Works only for 3-channel images.
+     */
     public TensorBase zeroMeanAndNormalize() {
         zeroMeanPixels = true;
                         
@@ -780,64 +867,139 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     */
 
     /**
-     * Returns flag that indicates wheather images should be scaled to specified
-     * dimensions while creating image set.
+     * Returns whether loaded images are scaled to this set's size.
      *
-     * @return
+     * @return {@code true} if images are scaled (the default)
      */
     public boolean getScaleImages() {
         return scaleImages;
     }
 
+    /**
+     * Sets whether loaded images are scaled to this set's size. Images of
+     * another size that are not scaled are skipped.
+     *
+     * @param scaleImages {@code true} to scale images
+     */
     public final void setScaleImages(boolean scaleImages) {
         this.scaleImages = scaleImages;
     }
 
+    /**
+     * Returns whether loaded images are inverted.
+     *
+     * @return {@code true} if images are inverted
+     */
     public boolean getInvertImages() {
         return invertImages;
     }
 
+    /**
+     * Sets whether loaded images are inverted; see
+     * {@link ExampleImage#invert()}. Augmented copies are not inverted.
+     *
+     * @param invertImages {@code true} to invert images
+     * @return this image set
+     */
     public ImageSet setInvertImages(boolean invertImages) {
         this.invertImages = invertImages;
         return this;
     }
 
+    /**
+     * Returns whether a mirrored copy of each image is added.
+     *
+     * @return {@code true} if mirrored copies are added
+     */
     public boolean getFlipHorizontal() {
         return flipHorizontal;
     }
 
+    /**
+     * Returns whether a copy with random tint and brightness is added.
+     *
+     * @return {@code true} if such copies are added
+     */
     public boolean getBrightness() {
         return brightness;
     }
 
+    /**
+     * Returns whether loaded images are converted to grayscale.
+     *
+     * @return {@code true} if images are converted
+     */
     public boolean getGrayscale() {
         return grayscale;
     }
 
+    /**
+     * Sets whether a mirrored (left to right) copy of each loaded image is
+     * added, a simple kind of data augmentation.
+     *
+     * @param flipHorizontal {@code true} to add mirrored copies
+     */
     public void setFlipHorizontal(boolean flipHorizontal) {
         this.flipHorizontal = flipHorizontal;
     }
 
+    /**
+     * Sets whether a copy of each loaded image with random tint and
+     * brightness is added.
+     *
+     * @param brightness {@code true} to add such copies
+     */
     public void setBrightness(boolean brightness) {
         this.brightness = brightness;
     }
 
+    /**
+     * Sets whether loaded images are converted to grayscale, giving inputs
+     * with 1 channel instead of 3. Augmented copies keep 3 channels.
+     *
+     * @param grayscale {@code true} to convert images
+     */
     public void setGrayscale(boolean grayscale) {
         this.grayscale = grayscale;
     }
 
+    /**
+     * Returns whether shifted copies of each image are added.
+     *
+     * @return {@code true} if shifted copies are added
+     */
     public boolean getTranslate() {
         return translate;
     }
 
+    /**
+     * Sets whether shifted copies of each loaded image are added.
+     *
+     * @param translate {@code true} to add shifted copies
+     */
     public void setTranslate(boolean translate) {
         this.translate = translate;
     }    
 
+    /**
+     * Returns whether cropped copies of each image are added.
+     *
+     * @return {@code true} if cropped copies are added
+     */
     public boolean getCropCornersAndCenter() {
         return cropCornersAndCenter;
     }
 
+    /**
+     * Sets whether five cropped copies of each loaded image are added: the
+     * image is enlarged by 25% and cropped at the four corners and the
+     * center.
+     *
+     * @param cropCornersAndCenter {@code true} to add cropped copies
+     * @implNote With this option on, the other augmentation options get the
+     *           enlarged image, so their copies are skipped by
+     *           {@link #add(ExampleImage)}.
+     */
     public void setCropCornersAndCenter(boolean cropCornersAndCenter) {
         this.cropCornersAndCenter = cropCornersAndCenter;
     }
@@ -845,15 +1007,21 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
     
     
     /**
-     * Returns output/image labels.
+     * Returns the labels, in the order of the network outputs.
      *
-     * @return
+     * @return the stored array (not a copy), or {@code null} if no labels
+     *         were loaded
      */
     @Override
     public String[] getTargetColumnsNames() {
         return columnNames;
     }
 
+    /**
+     * Counts the images per label and logs the counts.
+     *
+     * @return the number of images for each label
+     */
     public Map<String, Integer> countByClasses() {
         HashMap<String, Integer> map = new HashMap<>();
 
@@ -874,35 +1042,79 @@ public class ImageSet extends TabularDataSet<ExampleImage> {
         return map;
     }
 
+    /**
+     * Returns the separator between the image path and the label in an index
+     * file.
+     *
+     * @return the delimiter, a space by default
+     */
     public String getDelimiter() {
         return delimiter;
     }
 
+    /**
+     * Sets the separator between the image path and the label in an index
+     * file.
+     *
+     * @param delimiter the delimiter, a regular expression
+     */
     public void setDelimiter(String delimiter) {
         this.delimiter = delimiter;
     }
 
+    /**
+     * Returns how images are scaled to this set's size.
+     *
+     * @return the resize strategy
+     */
     public ImageResize getResizeStrategy() {
         return resizeStrategy;
     }
 
+    /**
+     * Sets how images are scaled to this set's size: stretched (the
+     * default), or scaled and centered on a white background.
+     *
+     * @param resizeStrategy the resize strategy
+     * @return this image set
+     */
     public ImageSet setResizeStrategy(ImageResize resizeStrategy) {
         this.resizeStrategy = resizeStrategy;
         return this;
     }
 
+    /**
+     * Returns the width of every image.
+     *
+     * @return the width in pixels
+     */
     public int getImageWidth() {
         return imageWidth;
     }
 
+    /**
+     * Returns the height of every image.
+     *
+     * @return the height in pixels
+     */
     public int getImageHeight() {
         return imageHeight;
     }
 
+    /**
+     * Returns the mean computed by the last zero-mean call.
+     *
+     * @return the mean, or {@code null} if none was computed
+     */
     public TensorBase getMean() {
         return mean;
     }
 
+    /**
+     * Returns whether a zero-mean method was called on this set.
+     *
+     * @return {@code true} if the images are centered
+     */
     public boolean getZeroMeanPixels() {
         return zeroMeanPixels;
     }

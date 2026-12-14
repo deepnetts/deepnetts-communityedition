@@ -8,56 +8,73 @@ import deepnetts.tensor.Tensor;
 import deepnetts.tensor.TensorBase;
 
 /**
- * Base Interface for all loss functions.
- * Loss function is a component of a deep learning algorithm which calculates an error,
- * as a difference of actual (or predicted) and desired (target) output of a neural network.
- * The total error for some training is usually calculated as a average of errors for all individual input-output pairs.
- * The higher value of loss function, means higher error and lower accuracy of prediction.
+ * A loss function: computes the output errors for each sample, and adds
+ * up the total loss over many samples.
  *
- * @see MeanSquaredErrorLoss
- * @see BinaryCrossEntropyLoss
- * @see CrossEntropyLoss
+ * <p>A typical epoch calls {@link #reset()}, then
+ * {@link #addPatternError(TensorBase, TensorBase)} once per sample or
+ * batch, then {@link #getTotal()}. {@link #valueFor(NeuralNetwork, DataSet)}
+ * does all three for a whole data set.
+ *
+ * @see LossType
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#loss-function">Glossary: loss function</a>
+ * @since 4.0.0
  */
 public interface LossFunction {
 
-    /**
-     * Calculates pattern error for singe pattern for the specified predicted and target outputs,
-     * adds the error to total error, and returns the pattern error.
-     *
-     * @param predictedOutput predicted/actual network output vector
-     * @param targetOutput target network output vector
-     * @return error vector error vector for the given predicted and target vectors
-     */
     //public float[] addPatternError(float[] predictedOutput, float[] targetOutput);
     
+    /**
+     * Computes the output errors for one sample or one batch, and adds its
+     * loss to the total.
+     * 
+     * @param predictedOutput the network's output: a {@code Tensor1D} for one
+     *        sample, or a {@code Tensor2D} with one column per sample
+     * @param targetOutput the correct output, with the same shape
+     * @return the output errors, {@code predicted - target}. The tensor belongs
+     *         to this loss function: the next call overwrites it.
+     */
     public TensorBase addPatternError(TensorBase predictedOutput, TensorBase targetOutput);
 
     /**
-     * Adds specified regularization sum to total loss.
-     * @param regSum regularization sum
+     * Sets the regularization term that {@link #getTotal()} adds to the
+     * loss. The trainer calls it once per epoch with {@code lambda} times the
+     * network's L1 or L2 weight sum.
+     * 
+     * @param regSum the regularization term; it replaces the previous one
      */
     public void addRegularizationSum(float regSum);
 
     /**
-     * Returns the total error calculated by this loss function.
-     *
-     * @return total error calculated by this loss function
+     * Returns the average loss over all samples added since the last
+     * {@link #reset()}.
+     * 
+     * @return the total loss, or {@code NaN} if no sample was added
      */
     public float getTotal();
     
+    /**
+     * Returns a loss value for the last sample added. Each implementation
+     * defines it differently; see the implementing classes.
+     * 
+     * @return the loss value of the last sample
+     */
     public float getPatternLoss();
 
     /**
-     * Resets the total error and pattern counter.
+     * Sets the total loss and the sample count to 0, and clears the
+     * regularization term.
      */
     public void reset();
 
     /**
-     * Calculates and returns loss function value for the given neural network and data set.
-     *
-     * @param nnet
-     * @param dataSet
-     * @return
+     * Computes the loss of a network on a data set: resets this loss
+     * function, predicts every item, and returns {@link #getTotal()}.
+     * 
+     * @param nnet the network to evaluate
+     * @param dataSet the items to predict; for a network built for batches,
+     *        each item must hold a whole batch
+     * @return the total loss on the data set
      */
     default public float valueFor(NeuralNetwork nnet, DataSet<? extends MLDataItem> dataSet) {
         reset();

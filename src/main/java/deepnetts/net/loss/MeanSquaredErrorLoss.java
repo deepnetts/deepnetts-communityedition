@@ -8,38 +8,85 @@ import deepnetts.tensor.TensorBase;
 import java.io.Serializable;
 
 /**
- * Mean Squared Error Loss function. Sum squared errors over all input patterns and
- * all outputs. Should be used for regression problems.
+ * Mean squared error, the loss for <a href="https://www.deepnetts.com/cookbook/glossary/#regression">regression</a>:
+ * the average of the squared differences between the predicted and target
+ * outputs.
  *
- * Math formula:
- *                       N   K 
- *      E = 1/(2*N*K) * SUM(SUM(y-t)^2) + regSum
+ * <p>The total loss is
+ * <pre>
+ *   E = sum((y - t)^2) / (2 * N * K) + regularization
+ * </pre>
+ * where the sum runs over all {@code N} samples and their {@code K}
+ * outputs. The factor 2 makes the derivative simple: for one output it is
+ * just {@code y - t}, the output error.
  *
- * where N is number of patterns and K is dimension of output vector, and regSum is L1 or L2 regularization multiplied with lambda.
- *  
- * Bishop, pg. 89, eq. 3.34
- * Also recommended this formula in Proben1 Technical report
- * 
- * @see LossFunction
- * @see CrossEntropyLoss
+ * <p>Use it with a {@code LINEAR} output layer, through
+ * {@link LossType#MEAN_SQUARED_ERROR}.
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#mean-squared-error-mse">Glossary: mean squared
+ *      error</a>
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#regression">Developer guide: regression</a>
+ * @since 4.0.0
  */
 public final class MeanSquaredErrorLoss implements LossFunction, Serializable {
     
     private static final long serialVersionUID  = 6004545721099801809L;
     
+    /**
+     * The output errors returned by {@link #addPatternError}.
+     *
+     * @serial
+     */
     private TensorBase outputErrorTsr; // moze biti 1D ili 2D
+    /**
+     * The sum of the squared errors since the last reset.
+     *
+     * @serial
+     */
     private float totalError = 0;
+    /**
+     * The number of samples added since the last reset.
+     *
+     * @serial
+     */
     private int patternCount = 0;
+    /**
+     * The regularization term added by {@link #getTotal()}.
+     *
+     * @serial
+     */
     private float regularizationSum = 0;
+    /**
+     * The sum of the squared errors of the last single sample.
+     *
+     * @serial
+     */
     private float patternLoss=0;
+    /**
+     * Not used.
+     *
+     * @serial
+     */
     private TensorBase patternLossTsr; 
+    /**
+     * The batch size of the network, or 1.
+     *
+     * @serial
+     */
     private int batchSize = 1;
+    /**
+     * The last batch of predictions. Not used after it is set.
+     *
+     * @serial
+     */
     private Tensor2D predictedOut2D;
     
     /**
-     * Creates a new mean squared error loss for the given neural network.
+     * Creates a mean squared error loss sized for the given network's
+     * outputs and batch size.
      * 
-     * @param neuralNet 
+     * @param neuralNet the network; its input and output layers must already
+     *        exist
      */
     public MeanSquaredErrorLoss(NeuralNetwork neuralNet) {
        // outputError = new float[neuralNet.getOutputLayer().getWidth()];
@@ -79,6 +126,11 @@ public final class MeanSquaredErrorLoss implements LossFunction, Serializable {
     }
     */
     
+    /**
+     * {@inheritDoc}
+     * 
+     * @implNote For a batch, {@link #getPatternLoss()} is not updated.
+     */
     @Override
     public TensorBase addPatternError(TensorBase predictedOut, TensorBase targetOut) {
         // za 1d i 
@@ -106,15 +158,21 @@ public final class MeanSquaredErrorLoss implements LossFunction, Serializable {
     }    
 
     /**
-     * Add regularization sum to total loss
-     * 
-     * @param regSum regularization sum
+     * {@inheritDoc}
      */
     @Override
     public void addRegularizationSum(final float regSum) {
        regularizationSum = regSum;
     }    
     
+    /**
+     * Returns {@code sum((y - t)^2) / (2 * N * K)} plus the regularization
+     * term.
+     * 
+     * @return the total loss, or {@code NaN} if no sample was added
+     * @throws IllegalStateException if the output errors are neither a
+     *         {@code Tensor1D} nor a {@code Tensor2D}
+     */
     @Override
     public float getTotal() {
         // a sta ako je mini batch ond aje patternCount drugaciji - analiziraj loss u mini batch modu i online modu
@@ -128,6 +186,9 @@ public final class MeanSquaredErrorLoss implements LossFunction, Serializable {
         // https://www.coursera.org/learn/deep-neural-network/lecture/qcogH/mini-batch-gradient-descent 9:08 DELI REGULARIZACIJU SA 1/2N
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void reset() {
         totalError = 0;
@@ -135,6 +196,13 @@ public final class MeanSquaredErrorLoss implements LossFunction, Serializable {
         regularizationSum = 0;
     }
 
+    /**
+     * Returns the sum of the squared errors of the last single sample, not
+     * divided by anything.
+     * 
+     * @return the sum of squared errors, or the value from the last single
+     *         sample in batch mode
+     */
     @Override
     public float getPatternLoss() {
         return patternLoss;

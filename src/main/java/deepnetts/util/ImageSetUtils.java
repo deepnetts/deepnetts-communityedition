@@ -46,34 +46,67 @@ import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
 
 /**
+ * Static helpers that prepare a folder of images for
+ * {@link deepnetts.data.ImageSet}: index and label files, resizing,
+ * renaming and class balancing.
  *
-
+ * <p>The expected layout is one subfolder per class, named after the
+ * class:
+ * <pre>{@code
+ * images/
+ *   cat/  c1.jpg c2.jpg ...
+ *   dog/  d1.jpg ...
+ * }</pre>
+ * {@code new ImageSet(width, height, "images")} calls
+ * {@link #createLabelsIndex} and {@link #createImageIndex} itself when
+ * the files are missing.
+ *
+ * @since 4.0.0
  */
 public class ImageSetUtils {
 
+    /**
+     * Name of the labels file, {@code "labels.txt"}: one class label per
+     * line.
+     */
     public static final String LABELS_FILE = "labels.txt";
+    /**
+     * Name of a training index file, {@code "train.txt"}; not used.
+     */
     public static final String TRAIN_FILE = "train.txt";
+    /**
+     * Name of a test index file, {@code "test.txt"}; not used.
+     */
     public static final String TEST_FILE = "test.txt";
+    /**
+     * Name of the image index file, {@code "index.txt"}: one line per
+     * image, the path followed by a space and the label.
+     */
     public static final String IMAGE_IDX_FILE = "index.txt";
 
     private static final Logger LOGGER = Logger.getLogger(ImageSetUtils.class.getName());
 
 
   /**
-   * Creates image data set from raw images by resizing and randomly croping to target dimensions.
-   * Scale image by smaller dimension to target width/height
-   * Crop image on center to fit target dimensions
-   * Save all images to target path
+   * Scales and center-crops every image to the target size, saves the
+   * results as {@code label/label_n.ext} in the target folder, writes
+   * {@code labels.txt} and {@code index.txt} there, and returns the images
+   * as a data set.
    *
-   * This how its done for AlexNet/ImageNet competition
+   * <p>Each image is scaled so its shorter side fits, then cut to size
+   * around the center, the way ImageNet images are usually prepared.
    *
-   * @param sourcePath
-   * @param targetPath
-   * @param targetWidth
-   * @param targetHeight
-   * @param useAbsolutePaths
-   * @return
-   * @throws IOException
+   * @param sourcePath the folder with one subfolder per class
+   * @param targetPath the output folder; must exist
+   * @param targetWidth the image width
+   * @param targetHeight the image height
+   * @param useAbsolutePaths {@code true} to write full paths to the index
+   * @return the images, with their labels
+   * @throws IOException if a file can't be read or written
+   * @implNote With {@code useAbsolutePaths == false} the index lists the
+   *           original file names, not the saved ones, so it can't be
+   *           loaded. The labels file is not sorted and includes a
+   *           {@code negative} folder, unlike {@link #createLabelsIndex}.
    */
   public static ImageSet createDataSetFromRawImages(String sourcePath, String targetPath, int targetWidth, int targetHeight, boolean useAbsolutePaths) throws IOException {
     ImageSet imageSet = new ImageSet(targetWidth, targetHeight);
@@ -128,6 +161,20 @@ public class ImageSetUtils {
   }
 
   // ovo i prethodnu metodi najbolje na kraju staviti u neku klasu koja sve to radi, ili napraviti onaj pipeline
+  /**
+   * Saves {@code num} random crops of each image, as
+   * {@code label/label_n_k.ext} in the destination folder. Uses the seed
+   * 123, so the crops repeat from run to run.
+   *
+   * @param srcPath the folder with one subfolder per class
+   * @param destPath the output folder; must exist
+   * @param targetWidth the crop width; at most the image width
+   * @param targetHeight the crop height; at most the image height
+   * @param num the number of crops per image
+   * @throws IOException if a file can't be read or written
+   * @implNote Crops start at the top-left corner when the image is at most
+   *           5 pixels larger than the crop.
+   */
   public static void createRandomlyCroppedImages(String srcPath, String destPath, int targetWidth, int targetHeight, int num) throws IOException {
    List<String> labels = labelsFromSubDirectories(srcPath);
     List<String> imgIndex = new ArrayList<>();
@@ -180,12 +227,11 @@ public class ImageSetUtils {
     }
 
   /**
-   * Returns a list of category/class labels from the names of subdirectories for the given path.
-   * Use this method to generate labels for example images.
-   * Expected directory structure is to have one subdirecotry for each category/class.
+   * Returns the names of the subfolders: the class labels.
    *
-   * @param path path to search for subirectories
-   * @return list of class labels
+   * @param path the folder
+   * @return the labels, in no particular order
+   * @throws DeepNettsException if {@code path} is not a folder
    */
   public static List<String> labelsFromSubDirectories(String path) {
       // getLabelsFromSubdirectories
@@ -203,13 +249,13 @@ public class ImageSetUtils {
         return labels;
     }
 
-   /**
-    * Writes a given list of strings to file.
-    *
-    * @param list a list of strings to write to file
-    * @param fileName name of the file to write to
-    * @throws java.io.IOException
-    */
+    /**
+     * Writes the strings to a file, one per line.
+     *
+     * @param list the strings
+     * @param fileName the file; overwritten if it exists
+     * @throws IOException if the file can't be written
+     */
     public static void writeToFile(List<String> list, String fileName) throws IOException {
         File file = new File(fileName);
 
@@ -221,12 +267,15 @@ public class ImageSetUtils {
     } 
 
     /**
-     * Creates a file with list of labels/categories from subdirectories at the specified given path.
-     * Labels in file are sorted by name. Names of subdirectories correspond to category/class labels.
-     * File is also created at specified path.
+     * Writes {@code labels.txt} in the folder: the subfolder names, sorted,
+     * without {@code negative}.
      *
-     * @param path path to directory which contains image categories/classes
-     * @throws IOException
+     * <p>A {@code negative} folder can hold images that belong to none of the
+     * classes; their targets are all zeros.
+     *
+     * @param path the folder with one subfolder per class
+     * @throws DeepNettsException if {@code path} is not a folder
+     * @throws IOException if the file can't be written
      */
     public static void createLabelsIndex(String path) throws IOException {
         List<String> labels = labelsFromSubDirectories(path);
@@ -235,23 +284,18 @@ public class ImageSetUtils {
         writeToFile(labels, path + File.separator + LABELS_FILE);
     }
 
-   /**
-    * Creates an index file with list of all files in all subdirectories and write them into single index.txt file.
-    * File index.txt is created in specifed path.
-    * 
-    * Expected structure of the directory at given path is path/imageCategoryName/imageFile1.jpg 
-    * each category of images should have its own directory which is named as corresponding category
-    * 
-    * Sta se desava ako index.txt vec postoji? Da upozorava?
-    * Ovaj bi mogao da kreira i indeks labela u jednom cugu
-    * Tako korisnik samo napravi direktorijum sa slikama 
-    * Ovo bi se moglo i automatski pozivati iz image set-a ako nepostoje...
-    * ImageSet(Path)
-    *
-    * @param path directory path to index
-    * @return created image index file
-    * @throws java.io.IOException
-    */
+    /**
+     * Writes {@code index.txt} in the folder: one line per file in each
+     * subfolder, as {@code label/file label}, in random order.
+     *
+     * @param path the folder with one subfolder per class
+     * @return the index file
+     * @throws DeepNettsException if {@code path} is not a folder
+     * @throws IOException if the file can't be written
+     * @implNote Every file is listed, not only images. The order is different
+     *           on every run, and the paths use the system's separator, so an
+     *           index made on Windows does not load on Linux.
+     */
     public static File createImageIndex(String path) throws IOException { // provide a path to train or text dir 
         File rootDir = new File(path);
         if (!rootDir.isDirectory()) throw new DeepNettsException("Specified path must be a directory: "+path);
@@ -281,10 +325,14 @@ public class ImageSetUtils {
     }
         
     /**
-     * Balance specified data set by adding random images of each class, to get equal number of examples for each class.
-     * 
-     * @param imageSet imageSet to balance
-     * @param clazzStats number of each class
+     * Adds copies of images so every class has as many images as the
+     * largest one, then shuffles the set.
+     *
+     * @param imageSet the images; changed in place
+     * @param clazzStats the number of images of each class
+     * @implNote A class that needs more copies than it has images gets too
+     *           many: 4 images next to 10 become 14. Otherwise the first
+     *           images are copied, not random ones.
      */
     public static void balanceUpsample(ImageSet imageSet, Map<String, Integer> clazzStats) {
         // izracunaj koliko za koju klasu treba dodati da bi se izbalansiarlo
@@ -318,6 +366,15 @@ public class ImageSetUtils {
         return minEntry.getValue();
     }       
     
+    /**
+     * Removes images so every class has as many images as the smallest one,
+     * then shuffles the set.
+     *
+     * @param imageSet the images; changed in place
+     * @param clazzStats the number of images of each class
+     * @apiNote The first images of each class are removed, not random ones;
+     *          shuffle the set first.
+     */
     public static void balanceDownsample(ImageSet imageSet, Map<String, Integer> clazzStats) {
         // izracunaj koliko za koju klasu treba dodati da bi se izbalansiarlo
         // nadji koje klase ima min
@@ -347,13 +404,15 @@ public class ImageSetUtils {
     }    
 
     /**
-     * Renames files in  specified directory.
-     * New file names correspond to numerated image category/class label.
-     * className_0001.jpg, className_002.jpg, ...
+     * Renames every file in a folder to {@code className_0.jpg},
+     * {@code className_1.jpg}, ..., with leading zeros so they sort in order.
      *
-     * @param srcPath
-     * @param className
-     * @throws FileNotFoundException
+     * @param srcPath the folder
+     * @param className the new name prefix
+     * @throws DeepNettsException if {@code srcPath} is not a folder
+     * @throws FileNotFoundException if the folder does not exist
+     * @implNote Every file gets the extension {@code .jpg}, whatever its type,
+     *           and each rename is printed to standard output.
      */
     public static void renameFilesAsClasses(String srcPath, String className) throws FileNotFoundException {
         File sourceDir = new File(srcPath);
@@ -380,13 +439,16 @@ public class ImageSetUtils {
     }
 
     /**
-     * Copies specified number of samples of each class from
-     * @param srcDir
-     * @param targetFileName
-     * @param samplesPerClass
-     * @param useFullPath
-     * @return
-     * @throws IOException
+     * Writes an index with the first {@code samplesPerClass} files of each
+     * subfolder. No images are copied.
+     *
+     * @param srcDir the folder with one subfolder per class
+     * @param targetFileName the index file to write
+     * @param samplesPerClass the number of files per class; every subfolder
+     *        must have at least this many, otherwise the result is unspecified
+     * @param useFullPath {@code true} to write full paths
+     * @return the index file
+     * @throws IOException if the file can't be written
      */
     public static File createSubSampledImageIndex(String srcDir, String targetFileName, int samplesPerClass, boolean useFullPath) throws IOException { // provide a path to train or text dir
       // list all files in all subdirectories and write them into single file

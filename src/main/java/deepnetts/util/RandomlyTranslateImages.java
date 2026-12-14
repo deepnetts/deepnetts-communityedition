@@ -34,9 +34,12 @@ import java.util.logging.Logger;
 import javax.imageio.ImageIO;
 
 /**
- * just move 2(x) pix to left right up down
- * 
-
+ * Developer script: writes shifted copies of every image in a folder,
+ * using {@link ImageUtils#randomTranslateImage}.
+ *
+ * @apiNote A developer script: its folders are fixed in the code, so it
+ *          only runs on the author's machine. Use it as an example.
+ * @since 4.0.0
  */
 public class RandomlyTranslateImages {
     
@@ -46,6 +49,9 @@ public class RandomlyTranslateImages {
     String imageIndexFileFile ="";
     String labelsFile ="";
     
+    /**
+     * Processes the images. Errors are logged, not thrown.
+     */
     public void run() {
         try (BufferedWriter br = new BufferedWriter(new FileWriter(targetPath + "translatedImages.txt")) ){
             HashMap<File, BufferedImage> images = ImageUtils.loadFileImageMapFromDirectory(new File(sourcePath));
@@ -74,6 +80,14 @@ public class RandomlyTranslateImages {
         }
     }
     
+    /**
+     * Returns whether a file is a JPG or PNG image, other than
+     * {@code white.jpg}.
+     *
+     * @param file the file; its name must contain a dot, otherwise the result
+     *        is unspecified
+     * @return {@code true} for an image file
+     */
     public boolean isImageFile(File file) {
         String fileName = file.getName();
         
@@ -86,6 +100,11 @@ public class RandomlyTranslateImages {
     
     
     
+    /**
+     * Runs the script.
+     *
+     * @param args not used
+     */
     public static void main(String[] args) {
         RandomlyTranslateImages demo = new RandomlyTranslateImages();
         demo.run();                

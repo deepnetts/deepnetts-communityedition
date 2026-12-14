@@ -11,21 +11,65 @@ import deepnetts.util.DeepNettsException;
 import java.util.logging.Logger;
 
 // SkipGram Embedding Layer based on Word2Vec
+/**
+ * The embedding layer of a word2vec skip-gram network: it looks up the
+ * vector of one word per sample, so that the next layers can predict the
+ * words around it.
+ *
+ * <p>The input comes from an {@link InputLayer} created with
+ * {@code (sequenceLength, batchSize)}: a {@code Tensor2D} of token ids,
+ * one column per sample. Each id must be a whole number from 0 to
+ * {@code vocabSize - 1}. The weights have one row per token: row {@code i}
+ * is the learned vector of token {@code i}.
+ * Each sample should contain one token.
+ *
+ * <p>The output is a {@code Tensor2D} with {@code embeddingDim} rows and
+ * one column per sample: the vector of the sample's token. If a sample has
+ * more than one token, the output is the vector of the last one. After
+ * training, the weights are the word vectors.
+ *
+ * @see deepnetts.net.SkipGramNetwork
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#word2vec">Word2Vec (glossary)</a>
+ * @since 4.0.0
+ */
 public class SkipGramEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>{
     // Add serial field here
 
+    /**
+     * The number of different tokens.
+     *
+     * @serial
+     */
     private int vocabSize;
+    /**
+     * The length of each token's vector.
+     *
+     * @serial
+     */
     private int embeddingDim;
 
     private static final Logger LOG = Logger.getLogger(DeepNetts.class.getName());
 
     // weights = vocabSize x embeddingDim
+    /**
+     * Creates an embedding layer.
+     *
+     * @param vocabSize the number of different tokens
+     * @param embeddingDim the length of each token's vector
+     */
     public SkipGramEmbeddingLayer(int vocabSize, int embeddingDim){
         super(ActivationType.LINEAR);
         this.vocabSize = vocabSize;
         this.embeddingDim = embeddingDim;
     }
 
+    /**
+     * Creates the weights, with random values from a normal distribution, and
+     * the outputs, sized from the previous layer.
+     *
+     * @throws DeepNettsException if the previous layer is not an
+     *         {@link InputLayer}
+     */
     @Override
     public void init(){
         this.assertCorrectArchitectureConfig();
@@ -40,12 +84,20 @@ public class SkipGramEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase
     }
 
 
+    /**
+     * Looks up the vector of each input token, and writes it to the outputs.
+     */
     @Override
     public void forward(){
         this.forwardImpl.forward();
     }
 
 
+    /**
+     * Computes the weight changes for the vectors of the input tokens, from the
+     * weights and deltas of the next layer. This layer computes no deltas,
+     * because the input layer doesn't need them.
+     */
     @Override
     public void backward(){
         this.zeroGrads(); // In PyTorch Optimizer Class zeros out the gradient
@@ -53,6 +105,10 @@ public class SkipGramEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase
     }
 
 
+    /**
+     * Adds the computed changes to the weights, unless this layer is not
+     * trainable.
+     */
     @Override
     public void applyWeightChanges(){
         // This method performs weight update
@@ -68,6 +124,9 @@ public class SkipGramEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase
     }
 
 
+    /**
+     * Creates the forward and backward implementations.
+     */
     @Override
     public void initTransientFields(){
         this.forwardImpl = new SingleThreadedForwardBatch();
@@ -163,22 +222,48 @@ public class SkipGramEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase
         this.deltaWeights.fill(0);
     }
 
+    /**
+     * Sets the number of different tokens. Call it before {@link #init()}.
+     * 
+     * @param vocabSize the number of different tokens
+     */
     public void setVocabSize(int vocabSize){
         this.vocabSize = vocabSize;
     }
 
+    /**
+     * Sets the length of each token's vector. Call it before {@link #init()}.
+     * 
+     * @param embeddingDim the length of each vector
+     */
     public void setEmbeddingDim(int embeddingDim) {
         this.embeddingDim = embeddingDim;
     }
 
+    /**
+     * Returns the number of different tokens.
+     * 
+     * @return the vocabulary size
+     */
     public int getVocabSize(){
         return this.vocabSize;
     }
 
+    /**
+     * Returns the length of each token's vector.
+     * 
+     * @return the embedding dimension
+     */
     public int getEmbeddingDim(){
         return this.embeddingDim;
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code CBOW Embedding Layer { vocab size:5000 embedding dimension:100}}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "CBOW Embedding Layer { vocab size:" + this.vocabSize + " embedding dimension:" + this.embeddingDim + "}";

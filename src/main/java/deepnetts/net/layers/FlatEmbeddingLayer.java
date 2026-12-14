@@ -12,21 +12,69 @@ import java.util.logging.Logger;
 
 // Embedding Layer used for Feed Forward Net Language Model presented in Bengio et al. 2003
 // TODO fix indexing - determine precisely which dimension is supposed to be batch dim and which one is the other one
+/**
+ * Turns each token id into a learned vector and joins the vectors of a
+ * sample into one long vector, as in the neural language model of Bengio et
+ * al. (2003). Experimental: no network builder uses it yet.
+ *
+ * <p>The input comes from an {@link InputLayer} created with
+ * {@code (sequenceLength, batchSize)}: a {@code Tensor2D} of token ids,
+ * one column per sample. Each id must be a whole number from 0 to
+ * {@code vocabSize - 1}. The weights have one row per token: row {@code i}
+ * is the learned vector of token {@code i}.
+ *
+ * <p>The output is a {@code Tensor2D} with
+ * {@code sequenceLength * embeddingDim} rows and one column per sample:
+ * the vector of the token at position {@code j} starts at row
+ * {@code j * embeddingDim}. A {@link FullyConnectedLayer} can follow.
+ *
+ * @implNote {@link #backward()} reads the batch size from
+ * {@link #getBatchSize()}, which only the trainer sets. If it is 0, no
+ * weights change.
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#embedding">Embedding (glossary)</a>
+ * @see <a href="https://www.jmlr.org/papers/volume3/bengio03a/bengio03a.pdf">Bengio
+ *      et al., A Neural Probabilistic Language Model (2003)</a>
+ * @since 4.0.0
+ */
 public class FlatEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase, Tensor2D>{
     // Add serial field here
 
+    /**
+     * The number of different tokens.
+     *
+     * @serial
+     */
     private int vocabSize;
+    /**
+     * The length of each token's vector.
+     *
+     * @serial
+     */
     private int embeddingDim;
 
     private static final Logger LOG = Logger.getLogger(DeepNetts.class.getName());
 
     // weights = vocabSize x embeddingDim
+    /**
+     * Creates an embedding layer.
+     *
+     * @param vocabSize the number of different tokens
+     * @param embeddingDim the length of each token's vector
+     */
     public FlatEmbeddingLayer(int vocabSize, int embeddingDim){
         super(ActivationType.LINEAR); // Will this cause a problem? This layer really needs no activation
         this.vocabSize = vocabSize;
         this.embeddingDim = embeddingDim;
     }
 
+    /**
+     * Creates the weights, with random values from a normal distribution, and
+     * the outputs, sized from the previous layer.
+     *
+     * @throws DeepNettsException if the previous layer is not an
+     *         {@link InputLayer}
+     */
     @Override
     public void init(){
         this.assertCorrectArchitectureConfig();
@@ -43,12 +91,21 @@ public class FlatEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase, Te
     }
 
 
+    /**
+     * Looks up the vector of each input token, and writes the vectors of each
+     * sample one after another.
+     */
     @Override
     public void forward(){
         this.forwardImpl.forward();
     }
 
 
+    /**
+     * Computes the weight changes for the vectors of the input tokens, from the
+     * weights and deltas of the next layer. This layer computes no deltas,
+     * because the input layer doesn't need them.
+     */
     @Override
     public void backward(){
         this.zeroGrads(); // In PyTorch Optimizer Class zeros out the gradient
@@ -56,6 +113,10 @@ public class FlatEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase, Te
     }
 
 
+    /**
+     * Adds the computed changes to the weights, unless this layer is not
+     * trainable.
+     */
     @Override
     public void applyWeightChanges(){
         // This method performs weight update
@@ -71,6 +132,9 @@ public class FlatEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase, Te
     }
 
 
+    /**
+     * Creates the forward and backward implementations.
+     */
     @Override
     public void initTransientFields(){
         // Only single threaded implementation for now
@@ -172,22 +236,48 @@ public class FlatEmbeddingLayer extends AbstractLayer<TensorBase, TensorBase, Te
         this.deltaWeights.fill(0);
     }
 
+    /**
+     * Sets the number of different tokens. Call it before {@link #init()}.
+     * 
+     * @param vocabSize the number of different tokens
+     */
     public void setVocabSize(int vocabSize){
         this.vocabSize = vocabSize;
     }
 
+    /**
+     * Sets the length of each token's vector. Call it before {@link #init()}.
+     * 
+     * @param embeddingDim the length of each vector
+     */
     public void setEmbeddingDim(int embeddingDim) {
         this.embeddingDim = embeddingDim;
     }
 
+    /**
+     * Returns the number of different tokens.
+     * 
+     * @return the vocabulary size
+     */
     public int getVocabSize(){
         return this.vocabSize;
     }
 
+    /**
+     * Returns the length of each token's vector.
+     * 
+     * @return the embedding dimension
+     */
     public int getEmbeddingDim(){
         return this.embeddingDim;
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Flat Embedding Layer { vocab size:5000 embedding dimension:100}}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "Flat Embedding Layer { vocab size:" + this.vocabSize + " embedding dimension:" + this.embeddingDim + "}";

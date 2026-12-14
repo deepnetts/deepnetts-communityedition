@@ -12,21 +12,40 @@ import java.util.Properties;
 import java.util.Set;
 
 /**
- * Parameter search space: a collection of parameters and methods for generating all possible combinations.
+ * The hyperparameters to search, and the names that
+ * {@link FeedForwardNetworkFactory} understands.
+ *
+ * <p>Holds one {@link Parameter} per name. {@link #createSearchSpace()}
+ * turns them into every combination of their values. You normally fill it
+ * through {@link HyperParameterSearch}.
+ *
+ * @since 4.0.0
  */
 public final class Parameters  {
           
     /**
-     * Mapping of param name to Parameter instance which contains all possible values.
+     * Mapping of param name to Parameter instance which contains all possible
+     * values.
      */
     private final HashMap<String, Parameter<?>> parametersMap = new HashMap<>(); // ovde kombinatorika koristi listu vrednosti
     
     private List<ParameterCombination> searchSpace; // list of all possible parameters and corresponding values (search grid)
     
     
+    /**
+     * Creates an empty set of parameters.
+     */
     public Parameters() {        
     }
     
+    /**
+     * Sets the values to try for a name, replacing earlier values.
+     *
+     * @param <T> the type of the values
+     * @param name the name
+     * @param values the values
+     * @return these parameters
+     */
     public <T> Parameters add(String name, T... values) {        
         Parameter<T> param = new Parameter(name, Arrays.asList(values));
         parametersMap.put(name, param);
@@ -34,11 +53,12 @@ public final class Parameters  {
     }          
     
     /**
-     * Adds a list of possible values for specified parameter name
-     * @param <T>
-     * @param name
-     * @param values
-     * @return 
+     * Sets the values to try for a name, replacing earlier values.
+     *
+     * @param <T> the type of the values
+     * @param name the name
+     * @param values the values
+     * @return these parameters
      */
     public <T> Parameters add(String name, List<T> values) {        
         Parameter<T> param = new Parameter(name, values);
@@ -46,21 +66,43 @@ public final class Parameters  {
         return this;
     }         
 
+    /**
+     * Adds a parameter, replacing one with the same name.
+     *
+     * @param param the parameter
+     * @return these parameters
+     */
     public Parameters add(Parameter param) {
         parametersMap.put(param.getName(), param);
         return this;
     }              
     
+    /**
+     * Returns the parameter with the given name.
+     *
+     * @param name the name
+     * @return the parameter, or {@code null} if there is none
+     */
     public Parameter<?> get(String name) {
         return parametersMap.get(name);
     }      
      
     // get a list ofparameters names 
+    /**
+     * Returns the parameter names.
+     *
+     * @return the names, as a live view
+     */
     public Set<String> names() {
         return parametersMap.keySet();
     }
     
     // get list of parameters
+    /**
+     * Returns the parameters.
+     *
+     * @return the parameters, as a live view
+     */
     public Collection<Parameter<?>> values() {
         return parametersMap.values();
     }    
@@ -73,8 +115,18 @@ public final class Parameters  {
     
     
     /**
-     * Returns parameters search space - all possible combination of all given parameter values.
-     * @return 
+     * Returns every combination of the parameter values.
+     *
+     * <p>Example: {@code hiddenLayers} {1, 2}, {@code hiddenLayer_1} {4, 8}
+     * and {@code hiddenLayer_2} {3} give 6 combinations. Each
+     * {@code hiddenLayer_k} with k greater than {@code hiddenLayers} is then
+     * removed, and duplicates are dropped, which leaves 4.
+     *
+     * @return the combinations; empty if there are no parameters
+     * @implNote The order of the combinations is not specified. A parameter
+     *           with no values removes the combinations built so far
+     *. Dropping duplicates takes time proportional to
+     *           n<sup>3</sup> for n combinations.
      */
     public List<ParameterCombination> createSearchSpace() {
         searchSpace = new LinkedList<>();   // list that will contain all possible combinations of parameters in parametersMap
@@ -90,7 +142,8 @@ public final class Parameters  {
     /**
      * Recursive generation of combinations of values.
      * 
-     * @param allCombinations Collections in which all parameter combinations are added
+     * @param allCombinations Collections in which all parameter combinations
+     *        are added
      * @paramparamvalues
      * @return 
      */
@@ -119,6 +172,14 @@ public final class Parameters  {
         }
     }
 
+    /**
+     * Returns the first value of a parameter as an {@code int}.
+     *
+     * @param name the name
+     * @return the first value
+     * @throws NullPointerException if there is no such parameter
+     * @throws NumberFormatException if the value is not an integer
+     */
     public int getInt(String name) {
         return  Integer.parseInt(parametersMap.get(name).getValue().toString());
     }       
@@ -168,14 +229,22 @@ public final class Parameters  {
     }
     
     /**
-     * A single combination of parameters with list of parameters (with all possible values).
+     * One combination: one value for each parameter.
      */
     public final static class ParameterCombination {
         private final List<Parameter> parameters = new ArrayList<>();
 
+        /**
+         * Creates an empty combination.
+         */
         public ParameterCombination() {
         }
 
+        /**
+         * Creates a combination with the given parameters.
+         *
+         * @param copyValues the parameters, copied into the new combination
+         */
         public ParameterCombination(List<Parameter> copyValues) {
             parameters.addAll(copyValues);
         }
@@ -190,10 +259,21 @@ public final class Parameters  {
             parameters.add(new Parameter(name, Arrays.asList(val)));
         }      
 
+        /**
+         * Returns the parameters, each with one value.
+         *
+         * @return the live list of parameters
+         */
         public List<Parameter> getParameters() {
             return parameters;
         }
                         
+        /**
+         * Returns the combination as properties: each name with its value as
+         * a string.
+         *
+         * @return new properties
+         */
         public Properties getAsProperties() {
             Properties prop = new Properties();
             for(Parameter p : parameters) {
@@ -236,17 +316,79 @@ public final class Parameters  {
     
       
     // oe stavi u neku klasu tipa  BackpropConstants. Imam nesto slicno u visrecu
+    /**
+     * Name of the optimizer, for example {@code "adam"} or
+     * {@code "momentum"}. The value is {@code "optimization"}.
+     */
     public static final String OPTIMIZER = "optimization";
+    /**
+     * Name {@code "hiddenNeurons"}.
+     *
+     * @implNote Not read by {@link FeedForwardNetworkFactory}; use
+     *           {@code "hiddenLayer_1"}, {@code "hiddenLayer_2"}, ....
+     */
     public static final String HIDDEN_NEURONS = "hiddenNeurons";
+    /**
+     * Name of the number of hidden layers. Each layer k then needs a width
+     * under the name {@code "hiddenLayer_k"}, starting at 1.
+     *
+     * <p>Use an {@code Integer} value.
+     */
     public static final String HIDDEN_LAYERS = "hiddenLayers"; // number of hidden layers
+    /**
+     * Name {@code "hiddenActivation"}.
+     *
+     * @implNote Not read; see {@link FeedForwardNetworkFactory}.
+     */
     public static final String HIDDEN_ACTIVATION = "hiddenActivation"; // activation function for hidden layers
+    /**
+     * Name {@code "outputActivation"}.
+     *
+     * @implNote Not read; set it with
+     *           {@link FeedForwardNetworkFactory#setOutputActivation}.
+     */
     public static final String OUTPUT_ACTIVATION = "outputActivation"; // activation function for hidden layers
+    /**
+     * Name of the <a href="https://www.deepnetts.com/cookbook/glossary/#learning-rate">learning rate</a>.
+     */
     public static final String LEARNING_RATE = "learningRate";
+    /**
+     * Name of the momentum. Used only with the optimizer
+     * {@code "momentum"}.
+     */
     public static final String MOMENTUM = "momentum";
+    /**
+     * Name of the stop error: training stops when the loss falls below it.
+     */
     public static final String MAX_ERROR = "maxError";
+    /**
+     * Name {@code "stopError"}.
+     *
+     * @implNote Not read; use {@link #MAX_ERROR}.
+     */
     public static final String STOP_ERROR = "stopError";
+    /**
+     * Name {@code "maxEpochs"}.
+     *
+     * @implNote Not read; use {@link #STOP_EPOCHS}.
+     */
     public static final String MAX_EPOCHS = "maxEpochs";
+    /**
+     * Name of the maximum number of <a href="https://www.deepnetts.com/cookbook/glossary/#epoch">epochs</a>.
+     */
     public static final String STOP_EPOCHS = "stopEpochs";
+    /**
+     * Name {@code "inputs"}.
+     *
+     * @implNote Not read; set it with
+     *           {@link FeedForwardNetworkFactory#setNumInputs}.
+     */
     public static final String INPUTS = "inputs";
+    /**
+     * Name {@code "outputs"}.
+     *
+     * @implNote Not read; set it with
+     *           {@link FeedForwardNetworkFactory#setNumOutputs}.
+     */
     public static final String OUTPUTS = "outputs";             
 }

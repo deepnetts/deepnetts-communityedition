@@ -30,12 +30,22 @@ import java.util.Map.Entry;
 import javax.imageio.ImageIO;
 
 /**
- * Center images on backgounds and save at target path.
+ * Developer script: draws object images onto background images.
  *
-
+ * @apiNote A developer script: its folders are fixed in the code, so it
+ *          only runs on the author's machine. Use it as an example.
+ * @implNote Every object is drawn onto the same background images, and
+ *           each output file is overwritten.
+ * @since 4.0.0
  */
 public class ObjectsOnBackgrounds {
 
+    /**
+     * Runs the script.
+     *
+     * @param args not used
+     * @throws IOException if a file can't be read or written
+     */
     public static void main(String[] args) throws IOException {
         String objectSourcePath = "/home/zoran/Desktop/JavaOneSponsors/logos";
         String bgSourcePath = "/home/zoran/Desktop/JavaOneSponsors/bg";

@@ -31,12 +31,21 @@ import java.util.Map.Entry;
 import javax.imageio.ImageIO;
 
 /**
- * Center images on backgounds and save at target path.
+ * Developer script: scales every image in a folder to fit 148 &times;
+ * 148 pixels and centers it on white.
  *
-
+ * @apiNote A developer script: its folders are fixed in the code, so it
+ *          only runs on the author's machine. Use it as an example.
+ * @since 4.0.0
  */
 public class CenterOnWhiteBackground {
 
+    /**
+     * Runs the script.
+     *
+     * @param args not used
+     * @throws IOException if a file can't be read or written
+     */
     public static void main(String[] args) throws IOException {
         String sourcePath = "/home/zoran/Desktop/JavaOneSponsors/logos";
         String targetPath = "/home/zoran/Desktop/JavaOneSponsors/centered";

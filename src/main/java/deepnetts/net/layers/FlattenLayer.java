@@ -14,19 +14,40 @@ import java.util.ArrayList;
 import java.util.concurrent.Callable;
 
 /**
- * Transforms outputs from previous 3D layer into a flatten 1D tensor in forward
- * pass, Backward pass propagates weighted errors/deltas from the next fully
- * connected layer. Automatically added after 2D or 3D layer to transition to
- * fully connected layers.
+ * Turns the feature maps of a convolutional or max pooling layer into a
+ * vector, so that a fully connected layer can follow.
+ * {@link deepnetts.net.ConvolutionalNetwork ConvolutionalNetwork} adds one
+ * automatically before the first fully connected layer.
+ *
+ * <p>The values are ordered by position, with all channels of a position
+ * next to each other: element {@code (ch, row, col)} goes to index
+ * {@code (row * cols + col) * depth + ch}. In batch mode, the output is a
+ * {@code Tensor2D} with one column per sample.
+ *
+ * <p>In the backward pass, this layer computes its deltas from the weights
+ * and deltas of the next layer, in the same order.
+ *
+ * @implNote If {@link deepnetts.core.DeepNetts#getMaxThreads()} is greater
+ * than 1, batch mode is not supported: {@link #init()} fails with a
+ * {@code ClassCastException}.
+ *
+ * @since 4.0.0
  */
 public class FlattenLayer extends AbstractLayer<TensorBase, TensorBase, TensorBase> {
 
     private transient boolean multithreaded = false;
 
+    /**
+     * Creates a flatten layer. Its size is set by {@link #init()}.
+     */
     public FlattenLayer() {
         super(ActivationType.LINEAR);
     }
 
+    /**
+     * Sets the size of this layer to the number of values in one sample of the
+     * previous layer's outputs, and creates the outputs and deltas.
+     */
     @Override
     public void init() {
         inputs = prevLayer.getOutputs();
@@ -49,6 +70,10 @@ public class FlattenLayer extends AbstractLayer<TensorBase, TensorBase, TensorBa
         initTransientFields();
     }
     
+    /**
+     * Chooses the single-threaded or multithreaded implementation, depending on
+     * {@link deepnetts.core.DeepNetts#getMaxThreads()} and on batch mode.
+     */
     @Override
     public void initTransientFields() {
         numThreads = DeepNetts.getInstance().getMaxThreads();
@@ -78,6 +103,10 @@ public class FlattenLayer extends AbstractLayer<TensorBase, TensorBase, TensorBa
         }
     }    
 
+    /**
+     * Copies the previous layer's outputs into the outputs of this layer, in
+     * the order described in the class description.
+     */
     @Override
     public void forward() {
         // just copy all outputs from the previous layer to tensor with flatten shape
@@ -93,6 +122,10 @@ public class FlattenLayer extends AbstractLayer<TensorBase, TensorBase, TensorBa
 
     }
 
+    /**
+     * Computes the deltas of this layer from the weights and deltas of the
+     * next layer.
+     */
     @Override
     public void backward() {
         // prenesi weighted deltas iz sledeceg fc layer-a
@@ -100,16 +133,30 @@ public class FlattenLayer extends AbstractLayer<TensorBase, TensorBase, TensorBa
         backwardImpl.backward();
     }
 
+    /**
+     * Does nothing: this layer has no weights to optimize.
+     * 
+     * @param optType ignored
+     */
     @Override
     public void setOptimizerType(OptimizerType optType) {
         // does nothing here
     }
 
+    /**
+     * Does nothing: this layer has no weights.
+     */
     @Override
     public void applyWeightChanges() {
         // does nothing - no weights
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Flatten Layer { width:1568 }}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "Flatten Layer { width:" + width + " }";
