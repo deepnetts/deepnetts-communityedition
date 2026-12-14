@@ -29,19 +29,32 @@ import deepnetts.tensor.TensorBase;
 import deepnetts.data.MLDataItem;
 
 /**
- * Decimal scale normalization for the given data set.
- * Divides all inputs and outputs with 10^k so they are all scaled to [0,1]
- * 
- * @author Zoran Sevarac
+ * Meant to divide each column by the power of 10 that brings its values
+ * into [-1, 1], for example 500 by 1000. Scales inputs and targets.
+ *
+ * @implNote Not working yet: the divisors are taken from the last item
+ *           only, and the power of 10 is often too small (500 is divided
+ *           by 100). Use another scaler.
+ * @since 4.0.0
  */
 public class DecimalScaler extends AbstractScaler {
+    /**
+     * The divisor of each input column.
+     *
+     * @serial
+     */
     private float[] inputDivisor;
+    /**
+     * The divisor of each target column.
+     *
+     * @serial
+     */
     private float[] outputDivisor;
                 
     /**
-     * Creates a new instance of max normalizer initialized to max values in given data set.
-     * 
-     * @param dataSet 
+     * Creates a scaler for the given data set. The data set is not changed.
+     *
+     * @param dataSet the data set, not empty
      */
     public DecimalScaler(DataSet<MLDataItem> dataSet) {
         // find max values for each component of input and output tensor/vector
@@ -85,9 +98,9 @@ public class DecimalScaler extends AbstractScaler {
     }
         
     /**
-     * Performs normalization on the given inputs.
-     * 
-     * @param dataSet data set to normalize
+     * Divides the inputs and targets of every item by the divisors, in place.
+     *
+     * @param dataSet the data set to scale
      */
     @Override
     public void apply(DataSet<MLDataItem> dataSet) {
@@ -97,6 +110,11 @@ public class DecimalScaler extends AbstractScaler {
         }    
     }
     
+    /**
+     * Divides the input by the input divisors, in place.
+     *
+     * @param input the input
+     */
     public void scaleInput(TensorBase input) {
         input.div(inputDivisor);
     }    

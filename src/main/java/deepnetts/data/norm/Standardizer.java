@@ -27,18 +27,44 @@ import javax.visrec.ml.data.DataSet;
 import deepnetts.data.MLDataItem;
 
 /**
- * Performs standardization on inputs in order to get desired statistical properties of the data set (zero mean and one standard deviation).
- *  
- * X = (X - MEAN) / STD
- * 
- * @author Zoran Sevarac
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#standardization">Standardizes</a> each input column:
+ * subtracts its mean and divides by its standard deviation, so the column
+ * has mean 0 and standard deviation 1. Targets are not changed.
+ *
+ * <pre>{@code
+ * Standardizer scaler = new Standardizer(trainingSet);
+ * scaler.apply(trainingSet);
+ * scaler.apply(testSet);
+ * }</pre>
+ *
+ * <p>The standard deviation is the sample one, divided by {@code n - 1}.
+ *
+ * @implNote A column with a single value has a standard deviation of 0
+ *           and becomes {@code NaN}.
+ * @since 4.0.0
  */
 public class Standardizer extends AbstractScaler {
     // only appy to decimal inputs, not binary values
+    /**
+     * The mean of each input column.
+     *
+     * @serial
+     */
     private final TensorBase mean;
+    /**
+     * The standard deviation of each input column.
+     *
+     * @serial
+     */
     private final TensorBase std;
     
     
+    /**
+     * Creates a scaler with the means and standard deviations of the inputs
+     * of the given data set. The data set is not changed.
+     *
+     * @param dataSet the data set, with at least two items
+     */
     public Standardizer(DataSet<MLDataItem> dataSet) {
         TensorBase t = dataSet.get(0).getInput();
         mean = (TensorBase)t.clone(); // new TensorBase(t.size()); 
@@ -63,6 +89,11 @@ public class Standardizer extends AbstractScaler {
         std.sqrt();           
     }
         
+    /**
+     * Standardizes the inputs of every item, in place.
+     *
+     * @param dataSet the data set to scale
+     */
     @Override
     public void apply(DataSet<MLDataItem> dataSet) {
         for (MLDataItem item : dataSet) {
@@ -71,6 +102,11 @@ public class Standardizer extends AbstractScaler {
         }
     }
     
+    /**
+     * Standardizes the input, in place.
+     *
+     * @param input the input
+     */
     @Override
     public void scaleInput(TensorBase input) {
         input.sub(mean);

@@ -28,23 +28,44 @@ import deepnetts.tensor.TensorBase;
 import deepnetts.data.MLDataItem;
 
 /**
- * Normalize data set to specified range.
- * Using formula X = (X-MIN) / (MAX-MIN)
- * Effectively scales all inputs and outputs to specified [MIN,MAX] range
- * Normalizes inputs and outputs.
- * 
- * @author Zoran Sevarac
+ * Maps values from a range you give, [min, max], to [0, 1] with
+ * (x - min) / (max - min). The same range is used for every column, for
+ * inputs and for targets.
+ *
+ * <pre>{@code
+ * new RangeScaler(0, 255).apply(dataSet); // pixel values to [0, 1]
+ * }</pre>
+ *
+ * @apiNote The targets are scaled too: a target of 1 becomes 1/255 in the
+ *          example above.
+ * @since 4.0.0
  */
 public class RangeScaler extends AbstractScaler {
+    /**
+     * The smallest value of the range.
+     *
+     * @serial
+     */
     private final float min;
+    /**
+     * The largest value of the range.
+     *
+     * @serial
+     */
     private final float max;
+    /**
+     * {@code max - min}.
+     *
+     * @serial
+     */
     private final float range;
     
     /**
-     * Creates a new instance of range normalizer initialized to given min and max values.
-     * 
-     * @param min
-     * @param max 
+     * Creates a scaler for values in the given range.
+     *
+     * @param min the smallest value
+     * @param max the largest value; must be greater than {@code min},
+     *        otherwise the result is unspecified
      */
     public RangeScaler(float min, float max) {
         this.min = min;
@@ -53,10 +74,9 @@ public class RangeScaler extends AbstractScaler {
     }
         
     /**
-     * Performs normalization on the given inputs.
-     * x = (x-min) / (max-min)
-     * 
-     * @param dataSet data set to normalize
+     * Scales the inputs and targets of every item, in place.
+     *
+     * @param dataSet the data set to scale
      */
     @Override
     public void apply(DataSet<MLDataItem> dataSet) {
@@ -68,6 +88,11 @@ public class RangeScaler extends AbstractScaler {
         }
     }    
     
+    /**
+     * Scales the input, in place.
+     *
+     * @param input the input
+     */
     public void scaleInput(TensorBase input) {
         input.sub(min);
         input.div(range);
