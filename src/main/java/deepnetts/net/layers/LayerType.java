@@ -1,37 +1,36 @@
 package deepnetts.net.layers;
 
 /**
- * Supported types of layers.
- * Layers are main processing and building block in a neural network.
- * 
- * @see Layer
- * @see AbstractLayer
+ * The types of layer, as written to and read from JSON model files.
  *
-
+ * <p>Only these layer types can be saved to JSON.
+ *
+ * @see deepnetts.util.FileIO
+ * @since 4.0.0
  */
 public enum LayerType {
     /**
-     * Accepts external input to the network.
+     * An {@link InputLayer}.
      */
     INPUT("INPUT"),
     
     /**
-     * Performs detection of pixel patterns.
+     * A {@link ConvolutionalLayer}.
      */
     CONVOLUTIONAL("CONVOLUTIONAL"),
     
     /**
-     * Downsizes the input.
+     * A {@link MaxPoolingLayer}.
      */
     MAXPOOLING("MAXPOOLING"),
     
     /**
-     * Looks for patterns in inputs.
+     * A {@link FullyConnectedLayer}.
      */
     FULLY_CONNECTED("FULLY_CONNECTED"),
     
     /**
-     * Provides final output of the network.
+     * An {@link OutputLayer} or {@link SoftmaxOutputLayer}.
      */
     OUTPUT("OUTPUT");
 
@@ -41,10 +40,22 @@ public enum LayerType {
         name = s;
     }
 
+    /**
+     * Returns whether {@code otherName} is the name of this type. The
+     * comparison is case-sensitive.
+     *
+     * @param otherName the name to compare, such as {@code "OUTPUT"}
+     * @return {@code true} if the names are equal
+     */
     public boolean equalsName(String otherName) {
         return name.equals(otherName);
     }
 
+    /**
+     * Returns the name of this type, which is the same as the constant's name.
+     *
+     * @return the name of this type, such as {@code "OUTPUT"}
+     */
     @Override
     public String toString() {
         return this.name;

@@ -30,26 +30,57 @@ import deepnetts.tensor.Tensor4D;
 import deepnetts.tensor.TensorBase;
 
 /**
- * Input layer in a neural network. It is always the first layer in the network.
- * It accepts external input, and sends it for processing to the next layer in a
- * network. Inputs are given as tensors of float values.
+ * The first layer of every network: it holds the input and passes it, as
+ * it is, to the next layer. It has no weights and does no computation.
  *
- * @see AbstractLayer
- * @author Zoran Sevarac
+ * <p>The constructor sets the shape of the input:
+ *
+ * <table class="striped">
+ *   <caption>Input shapes</caption>
+ *   <thead>
+ *     <tr><th scope="col">Constructor</th><th scope="col">Input tensor</th>
+ *         <th scope="col">Typical use</th></tr>
+ *   </thead>
+ *   <tbody>
+ *     <tr><th scope="row">{@code (width)}</th>
+ *         <td>{@code Tensor1D(width)}</td><td>one sample of numbers</td></tr>
+ *     <tr><th scope="row">{@code (width, batchSize)}</th>
+ *         <td>{@code Tensor2D(width, batchSize)}</td>
+ *         <td>a batch, one column per sample</td></tr>
+ *     <tr><th scope="row">{@code (depth, width, height)}</th>
+ *         <td>{@code Tensor3D(depth, height, width)}</td>
+ *         <td>one image</td></tr>
+ *     <tr><th scope="row">{@code (batchSize, depth, width, height)}</th>
+ *         <td>{@code Tensor4D(batchSize, depth, width, height)}</td>
+ *         <td>a batch of images</td></tr>
+ *   </tbody>
+ * </table>
+ *
+ * @implNote In the 4D case the initial tensor has {@code width} rows and
+ * {@code height} columns, the opposite of the 3D case. This only matters
+ * for non-square images, and only until {@link #setInput(TensorBase)}
+ * replaces the tensor, which network methods such as {@code predict} do.
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#input-layer">Input layer (glossary)</a>
+ * @since 4.0.0
  */
 public class InputLayer extends AbstractLayer {
     // TODO: add batch size as first dim in tensor
 
     private static final long serialVersionUID = 6519195289402298178L;
+    /**
+     * The number of dimensions of the input tensor, from 1 to 4.
+     *
+     * @serial
+     */
     private int tensorDim = 0;
 
     /**
-     * Creates input layer with specified width, height, and depth (number of
-     * channels).
+     * Creates an input layer for one image.
      *
-     * @param width layer width
-     * @param height layer height
-     * @param depth layer depth (number of input channels)
+     * @param depth the number of channels, such as 3 for an RGB image
+     * @param width the width of the image (number of columns)
+     * @param height the height of the image (number of rows)
      */
     public InputLayer(int depth, int width, int height) {
         super(ActivationType.LINEAR);
@@ -60,6 +91,15 @@ public class InputLayer extends AbstractLayer {
         init();
     }
 
+    /**
+     * Creates an input layer for a batch of images. See the implementation note
+     * in the class description.
+     *
+     * @param batchSize the number of images in a batch
+     * @param depth the number of channels, such as 3 for an RGB image
+     * @param width the width of each image
+     * @param height the height of each image
+     */
     public InputLayer(int batchSize, int depth, int width, int height) {
         super(ActivationType.LINEAR);
         this.width = width;
@@ -71,11 +111,12 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * Creates input layer with specified width and height, and depth=1 (single
-     * depth/channel).
+     * Creates an input layer for a batch of samples, each a list of
+     * {@code width} numbers. The input is a {@code Tensor2D} with one column
+     * per sample.
      *
-     * @param width layer width
-     * @param batchSize layer height or batchSize
+     * @param width the number of inputs per sample
+     * @param batchSize the number of samples in a batch
      */
     public InputLayer(int width, int batchSize) {
         super(ActivationType.LINEAR);
@@ -87,6 +128,16 @@ public class InputLayer extends AbstractLayer {
         init();
     }
 
+    /**
+     * Creates an input layer for a batch of samples. If {@code isGPU} is
+     * {@code false}, this is the same as {@link #InputLayer(int, int)}. If it
+     * is {@code true}, the input is a {@code Tensor4D} with shape
+     * {@code (batchSize, 1, width, 1)}.
+     *
+     * @param width the number of inputs per sample
+     * @param batchSize the number of samples in a batch
+     * @param isGPU whether to use the 4D layout
+     */
     public InputLayer(int width, int batchSize, boolean isGPU) { // height je batch size za single dim layers
         super(ActivationType.LINEAR);
         this.width = width;
@@ -102,10 +153,9 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * Creates input layer with specified width, and with height and depth
-     * equals to one.
+     * Creates an input layer for one sample: a list of {@code width} numbers.
      *
-     * @param width layer width
+     * @param width the number of inputs
      */
     public InputLayer(int width) { // @fix: treba da bude size i height da ide na size
         super(ActivationType.LINEAR);
@@ -117,7 +167,8 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * Initialize this layer in network.
+     * Creates an input tensor of zeros with the shape set by the constructor.
+     * The outputs are the same tensor. The constructors call this method.
      */
     @Override
     public final void init() { // ovaj metod je sad nepotreban kad setInput setuje tensor - potreban je zbog inicijalizacije
@@ -134,9 +185,13 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * Sets network input
+     * Sets the input of the network. The tensor is used as it is, not copied,
+     * and becomes the outputs of this layer.
      *
-     * @param in input matrix/array
+     * <p>The shape must match this layer; otherwise the result is unspecified.
+     * It is not checked.
+     *
+     * @param in the input
      */
     public void setInput(TensorBase in) {
         // TODO: check input tensor dimensions and throw exception if they dont match: 1d, 2d, 3d
@@ -152,7 +207,10 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * This method does nothing in the input layer, and should never be called.
+     * Not supported: the input layer does no computation. Networks skip this
+     * layer in the forward pass.
+     *
+     * @throws IllegalStateException always
      */
     @Override
     public void forward() {
@@ -160,7 +218,10 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * This method does nothing in the input layer, and should never be called.
+     * Not supported: the input layer does no computation. Networks skip this
+     * layer in the backward pass.
+     *
+     * @throws IllegalStateException always
      */
     @Override
     public void backward() {
@@ -168,12 +229,18 @@ public class InputLayer extends AbstractLayer {
     }
 
     /**
-     * This method does nothing in input layer.
+     * Does nothing: the input layer has no weights.
      */
     @Override
     public void applyWeightChanges() {
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Input Layer { width:28, height:28, depth:1 }}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         if (height == 1 && depth == 1) {
@@ -183,6 +250,11 @@ public class InputLayer extends AbstractLayer {
         }
     }
 
+    /**
+     * Returns the number of dimensions of the input tensor.
+     * 
+     * @return a number from 1 to 4
+     */
     public int getTensorDim() {
         return tensorDim;
     }

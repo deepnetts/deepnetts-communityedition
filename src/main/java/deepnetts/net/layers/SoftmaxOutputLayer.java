@@ -17,19 +17,57 @@ import deepnetts.tensor.Tensor4D;
 import java.util.ArrayList;
 
 /**
- * Output layer with softmax activation function.
+ * An output layer for <a href="https://www.deepnetts.com/cookbook/glossary/#multiclass-classification">multiclass
+ * classification</a>: it outputs one probability per class, and the
+ * probabilities add up to 1.
  *
- * @author Zoran Sevarac
+ * <p>It computes the weighted sums {@code z = W x + b}, also called
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#logit">logits</a>, and applies
+ * <a href="https://www.deepnetts.com/cookbook/glossary/#softmax">softmax</a>:
+ * {@code y[i] = exp(z[i]) / sum(exp(z[j]))}. The largest logit is
+ * subtracted first, which gives the same result but cannot overflow.
+ *
+ * <p>It is meant for <a href="https://www.deepnetts.com/cookbook/glossary/#cross-entropy">cross-entropy</a> loss.
+ * With that loss, the delta of each output is simply its error, because
+ * the derivatives of softmax and cross-entropy cancel out.
+ *
+ * <p>The network builders create this layer when the output activation is
+ * {@code SOFTMAX}:
+ * <pre>{@code
+ * FeedForwardNetwork net = FeedForwardNetwork.builder()
+ *         .addInputLayer(4)
+ *         .addFullyConnectedLayer(16)
+ *         .addOutputLayer(3, ActivationType.SOFTMAX)
+ *         .lossFunction(LossType.CROSS_ENTROPY)
+ *         .build();
+ * }</pre>
+ *
+ * @apiNote Use cross-entropy loss. {@link #backward()} ignores the loss
+ * type and always uses the cross-entropy delta.
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#multiclass-classification">Developer guide:
+ *      multiclass classification</a>
+ * @since 4.0.0
  */
 public class SoftmaxOutputLayer extends OutputLayer {  
     private static final long serialVersionUID = 609777460047517229L;
 
 
     //private transient boolean multithreaded = false;
+    /**
+     * Creates a softmax output layer.
+     * 
+     * @param size the number of classes, which is also the number of
+     *        outputs
+     */
     public SoftmaxOutputLayer(int size) {
         super(size, ActivationType.SOFTMAX);
     }
 
+    /**
+     * Creates the outputs, deltas, output errors, weights and biases. The
+     * weights get Xavier initialization (uniform in
+     * {@code +-sqrt(6 / (inputs + outputs))}), and the biases are 0.
+     */
     @Override
     public void init() {
         inputs = prevLayer.getOutputs();
@@ -92,6 +130,10 @@ public class SoftmaxOutputLayer extends OutputLayer {
         initTransientFields();
     }
 
+    /**
+     * Chooses the single-threaded or multithreaded implementation, depending
+     * on {@link deepnetts.core.DeepNetts#getMaxThreads()} and on batch mode.
+     */
     @Override
     public void initTransientFields() {
         //   numThreads = getNumThreads(weights.numElements()); // broj threadova treba da bude uskladjen sa velicinom layera
@@ -144,8 +186,7 @@ public class SoftmaxOutputLayer extends OutputLayer {
     }
 
     /**
-     * Forward pass for the output layer, calculates layer outputs using softmax
-     * function.
+     * Computes the logits {@code W x + b} and applies softmax to them.
      */
     @Override
     public void forward() {
@@ -406,7 +447,20 @@ public class SoftmaxOutputLayer extends OutputLayer {
     }
 
     /**
-     * Performs backward pass for this layer.
+     * Copies the output errors into the deltas, divides them by the batch
+     * size in batch mode, and computes the weight and bias changes.
+     * 
+     * @implNote If this layer is not {@linkplain #isTrainable() trainable},
+     * this method does nothing.
+     * <p>With more than one thread
+     * ({@link deepnetts.core.DeepNetts#getMaxThreads()}):
+     * <ul>
+     *   <li>for one sample at a time, the weight and bias changes are not
+     *       reset between samples, so each step also repeats all earlier
+     *       changes;
+     *   <li>in batch mode, the changes are plain gradient descent: the
+     *       optimizer, momentum and regularization settings are ignored.
+     * </ul>
      */
     @Override
     public void backward() {
@@ -596,6 +650,14 @@ public class SoftmaxOutputLayer extends OutputLayer {
 //        
 //    }
       
+    /**
+     * Applies softmax to the given logits, in place.
+     * 
+     * @param outputs1D the logits; replaced by the probabilities
+     * @param maxWs a starting value for the largest logit; pass
+     *        {@code Float.NEGATIVE_INFINITY}
+     * @implNote If the Vector API is enabled, this method does nothing.
+     */
     public void applySoftmax(Tensor1D outputs1D, float maxWs) {
 
         if (DeepNetts.getInstance().useVectorAPI()) {
@@ -621,6 +683,15 @@ public class SoftmaxOutputLayer extends OutputLayer {
 
     }
 
+    /**
+     * Applies softmax to each column of a batch of logits, in place.
+     * 
+     * @param inputs2D the inputs of this layer; only its number of columns is
+     *        used
+     * @param outputs2D the logits, one column per sample; replaced by the
+     *        probabilities
+     * @implNote If the Vector API is enabled, this method does nothing.
+     */
     public void applySoftmaxBatch(Tensor2D inputs2D, Tensor2D outputs2D) {
 
         if (DeepNetts.getInstance().useVectorAPI()) {

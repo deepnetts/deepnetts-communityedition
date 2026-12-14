@@ -28,27 +28,100 @@ import java.util.HashMap;
 // this.deltas will still be set (= this.deltaInputs for LINEAR activation) to avoid breaking
 // any code that reads nextLayer.deltas generically.
 
+/**
+ * Layer normalization, for transformer models. Experimental: no network
+ * builder uses it yet, and it is not complete.
+ *
+ * <p>For each sample and position, it normalizes the {@code embeddingDim}
+ * values to mean 0 and variance 1, then scales them by learned weights
+ * (gamma) and shifts them by learned biases (beta). The input is a
+ * {@code Tensor3D} with shape {@code (embeddingDim, sequenceLength,
+ * batchSize)}.
+ *
+ * @implNote {@link #init()} doesn't create the forward and backward
+ * implementations: call {@link #initTransientFields()} before
+ * {@link #forward()}. {@link #backward()} fails with a
+ * {@code NullPointerException}, because some of its tensors are never
+ * created.
+ *
+ * @see <a href="https://arxiv.org/abs/1607.06450">Ba et al., Layer
+ *      Normalization (2016)</a>
+ * @since 4.0.0
+ */
 public class LayerNorm extends AbstractLayer<TensorBase, TensorBase, TensorBase>{
 
+    /**
+     * The number of values normalized together, as given to the constructor.
+     *
+     * @serial
+     */
     private int embeddingDim;
+    /**
+     * A small number added to the variance to avoid dividing by zero.
+     *
+     * @serial
+     */
     private float epsilon = 0.00001f;
+    /**
+     * The learned shift (beta), one value per embedding dimension.
+     *
+     * @serial
+     */
     private Tensor1D shiftWeights;
+    /**
+     * The gradient of the loss with respect to the inputs, for the previous
+     * layer to read. Never created in the current version.
+     *
+     * @serial
+     */
     public Tensor3D deltaInputs; // This is the Tensor that will hold the gradients of the loss fn with respect to the inputs to the LayerNorm, and it will be used by the prevLayer as is as deltas (might have to do activation prime first in that layer)
+    /**
+     * The gradients of the scale weights (gamma).
+     *
+     * @serial
+     */
     private Tensor1D gradientsWeights;
+    /**
+     * The gradients of the shift weights (beta).
+     *
+     * @serial
+     */
     private Tensor1D gradientsBias;
+    /**
+     * Values from the forward pass that the backward pass needs: the mean and
+     * the reciprocal standard deviation of each position.
+     *
+     * @serial
+     */
     private HashMap<String, TensorBase> cache = new HashMap<>(); // I will use this to hold values needed for backward pass and these are calculated during forward pass
 
+    /**
+     * Creates a layer normalization with an epsilon of 0.00001.
+     *
+     * @param embeddingDim the number of values normalized together
+     */
     public LayerNorm(int embeddingDim){
         super(ActivationType.LINEAR);
         this.embeddingDim = embeddingDim;
     }
 
+    /**
+     * Creates a layer normalization.
+     *
+     * @param embeddingDim the number of values normalized together
+     * @param epsilon a small number added to the variance to avoid dividing by
+     *        zero
+     */
     public LayerNorm(int embeddingDim, float epsilon){
         super(ActivationType.LINEAR);
         this.embeddingDim = embeddingDim;
         this.epsilon = epsilon;
     }
 
+    /**
+     * Creates the weights and the tensors for the outputs and deltas, sized
+     * from the previous layer's outputs.
+     */
     @Override
     public void init() {
         this.inputs = prevLayer.getOutputs(); // (embeddingDim, sequenceLength, batchSize)
@@ -60,17 +133,28 @@ public class LayerNorm extends AbstractLayer<TensorBase, TensorBase, TensorBase>
 
     }
 
+    /**
+     * Normalizes the inputs, then scales and shifts them.
+     */
     @Override
     public void forward() {
         this.forwardImpl.forward();
     }
 
+    /**
+     * Computes the gradients of the weights and of the inputs. See the
+     * implementation note in the class description.
+     */
     @Override
     public void backward(){
         this.zeroGrads();
         this.backwardImpl.backward();
     }
 
+    /**
+     * Adds the computed changes to the scale and shift weights, unless this
+     * layer is not trainable.
+     */
     @Override
     public void applyWeightChanges(){
 
@@ -88,6 +172,9 @@ public class LayerNorm extends AbstractLayer<TensorBase, TensorBase, TensorBase>
     }
 
 
+    /**
+     * Creates the forward and backward implementations.
+     */
     @Override
     public void initTransientFields(){
         this.forwardImpl = new LayerNorm.SingleThreadedForwardBatch();
@@ -226,6 +313,11 @@ public class LayerNorm extends AbstractLayer<TensorBase, TensorBase, TensorBase>
         }
     }
 
+    /**
+     * Creates the scale weights, set to 1, and the shift weights, set to 0.
+     * 
+     * @param embeddingDim the number of weights of each kind
+     */
     public void initWeights(int embeddingDim){
         this.weights = new Tensor1D(embeddingDim); // Scale weights that we see as gamma in literature
         this.shiftWeights = new Tensor1D(embeddingDim); // Usually shown as beta in literature, and they are often initialized as all zeros
@@ -233,6 +325,13 @@ public class LayerNorm extends AbstractLayer<TensorBase, TensorBase, TensorBase>
         this.weights.fill(1.0f); // As this is the standard way to initialize scaling weights for LayerNorm
     }
 
+    /**
+     * Creates the tensors for the outputs, deltas and gradients.
+     *
+     * @param embeddingDim the number of values normalized together
+     * @param sequenceLength the number of positions in a sample
+     * @param batchSize the number of samples in a batch
+     */
     public void initBuffers(int embeddingDim, int sequenceLength, int batchSize){
         this.outputs = new Tensor3D(embeddingDim, sequenceLength, batchSize);
         this.deltas =  new Tensor3D(embeddingDim, sequenceLength, batchSize); // dL/dLayerNorm.outputs
@@ -254,6 +353,10 @@ public class LayerNorm extends AbstractLayer<TensorBase, TensorBase, TensorBase>
         this.deltas.fill(0);
     }
 
+    /**
+     * Computes the deltas of this layer from the weights and deltas of the next
+     * layer, if it is a {@link FullyConnectedLayer}; otherwise does nothing.
+     */
     public void calculateOutputError(){
         // It would be nice to skip all this stuff and just take deltas from NextLayer.dInputs
         if (nextLayer instanceof FullyConnectedLayer) {

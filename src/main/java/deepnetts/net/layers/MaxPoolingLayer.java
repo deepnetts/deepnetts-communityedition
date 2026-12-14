@@ -35,12 +35,35 @@ import java.util.concurrent.Callable;
 import java.util.logging.Logger;
 
 /**
- * This layer performs max pooling operation in convolutional neural network,
- * which scales down output from previous layer by taking max outputs from small
- * predefined filter areas.
+ * A layer that shrinks feature maps by keeping only the largest value of
+ * each small window. It has no weights. It makes the network smaller and
+ * less sensitive to small shifts in the input.
+ *
+ * <p>Each channel is pooled separately, so the number of channels does not
+ * change. The output size is {@code (inputSize - filterSize) / stride + 1},
+ * rounded down. The usual setting is a 2 x 2 filter with stride 2, which
+ * halves the width and height. The previous layer must be a
+ * {@link ConvolutionalLayer}.
+ *
+ * <p>In the backward pass, each delta goes only to the input that had the
+ * largest value in its window; the other inputs get 0.
+ *
+ * <p>Example, which pools {@code (8, 28, 28)} feature maps to
+ * {@code (8, 14, 14)}:
+ * <pre>{@code
+ * ConvolutionalNetwork net = ConvolutionalNetwork.builder()
+ *         .addInputLayer(28, 28, 1)
+ *         .addConvolutionalLayer(8, 3)
+ *         .addMaxPoolingLayer(2, 2)
+ *         .addFullyConnectedLayer(16)
+ *         .addOutputLayer(10, ActivationType.SOFTMAX)
+ *         .build();
+ * }</pre>
  *
  * @see ConvolutionalNetwork
- * @author Zoran Sevarac
+ * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/#convolutional-neural-network">Developer guide:
+ *      convolutional neural network</a>
+ * @since 4.0.0
  */
 public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase, TensorBase> {
 
@@ -48,26 +71,31 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
     private static final long serialVersionUID = 6257978737942468865L;
 
     /**
-     * Filter dimensions.
+     * The width and height of the pooling window.
      *
-     * Commonly used 2x2 with stride 2
+     * @serial
      */
     final int filterWidth, filterHeight;
 
     /**
-     * Filter step.
+     * The step by which the window moves.
      *
-     * Commonly used 2
+     * @serial
      */
     final int stride;
 
     /**
-     * Max activation idxs.
+     * For each output, the row and column of the largest input, as
+     * {@code [channel][row][col]{col, row}}. Used by the backward pass.
      *
-     * Remember idx of max output for each filter position.
-     * [channel][row][col][2]
+     * @serial
      */
     int maxIdx[][][][];
+    /**
+     * Same as {@code maxIdx}, for each sample of a batch.
+     *
+     * @serial
+     */
     int maxIdxBatch[][][][][];
 
     private transient boolean multithreaded = false;
@@ -79,12 +107,11 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
     private static final Logger LOG = Logger.getLogger(DeepNetts.class.getName());
 
     /**
-     * Creates a new max pooling layer with specified filter dimensions and
-     * stride.
-     *
-     * @param filterWidth width of the filter square
-     * @param filterHeight height of the filter square
-     * @param stride filter step
+     * Creates a max pooling layer.
+     * 
+     * @param filterWidth the width of the pooling window
+     * @param filterHeight the height of the pooling window
+     * @param stride the step by which the window moves
      */
     public MaxPoolingLayer(int filterWidth, int filterHeight, int stride) {
         super(ActivationType.LINEAR);
@@ -93,6 +120,12 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
         this.stride = stride;
     }
 
+    /**
+     * Creates a max pooling layer with the size and stride of the given
+     * filter.
+     * 
+     * @param filter the size and stride of the pooling window
+     */
     public MaxPoolingLayer(Filter filter) {
         super(ActivationType.LINEAR);
         this.filterWidth = filter.getWidth();
@@ -100,6 +133,12 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
         this.stride = filter.getStride();
     }
 
+    /**
+     * Computes the output size, and creates the outputs and deltas.
+     * 
+     * @throws RuntimeException if the previous layer is not a
+     *         {@link ConvolutionalLayer}
+     */
     @Override
     final public void init() {
         // max pooling layer can be only after Convolutional Layer
@@ -143,6 +182,10 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
         initTransientFields();
     }
 
+    /**
+     * Chooses the single-threaded or multithreaded implementation, depending
+     * on {@link deepnetts.core.DeepNetts#getMaxThreads()} and on batch mode.
+     */
     @Override
     public void initTransientFields() {
         //int threadCount = Math.min(DeepNetts.getInstance().getMaxThreads(), depth);
@@ -188,7 +231,8 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
     }
 
     /**
-     * Max pooling forward pass outputs the max value for each filter position.
+     * Writes the largest value of each window to the outputs, and remembers
+     * its position for the backward pass.
      */
     @Override
     public void forward() {
@@ -351,13 +395,8 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
     }
 
     /**
-     * backward pass for a max(x, y) operation has a simple interpretation as
-     * only routing the gradient to the input that had the highest value in the
-     * forward pass. Hence, during the forward pass of a pooling layer it is
-     * common to keep track of the index of the max activation (sometimes also
-     * called the switches) so that gradient routing is efficient during
-     * backpropagation.
-     *
+     * Passes each delta of the next layer back to the position that had the
+     * largest value in the forward pass.
      */
     @Override
     public void backward() {
@@ -586,22 +625,35 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
     }
 
     /**
-     * Does nothing for pooling layer since it does not have weights It just
-     * propagates deltas from next layer to previous through connections that
-     * had max activation in forward pass
+     * Does nothing: this layer has no weights.
      */
     @Override
     public void applyWeightChanges() {
     }
 
+    /**
+     * Returns the width of the pooling window.
+     * 
+     * @return the window width
+     */
     public int getFilterWidth() {
         return filterWidth;
     }
 
+    /**
+     * Returns the height of the pooling window.
+     * 
+     * @return the window height
+     */
     public int getFilterHeight() {
         return filterHeight;
     }
 
+    /**
+     * Returns the step by which the window moves.
+     * 
+     * @return the stride
+     */
     public int getStride() {
         return stride;
     }
@@ -692,14 +744,30 @@ public final class MaxPoolingLayer extends AbstractLayer<TensorBase, TensorBase,
         }
     }
 
+    /**
+     * Returns 0: this layer has no weights.
+     * 
+     * @return 0
+     */
     public float getL1WeightSum() {
         return 0f;
     }
 
+    /**
+     * Returns 0: this layer has no weights.
+     * 
+     * @return 0
+     */
     public float getL2WeightSum() {
         return 0f;
     }
 
+    /**
+     * Returns a description of this layer, such as
+     * {@code Max Pooling Layer { filter width:2, filter height: 2, stride:2}}.
+     * 
+     * @return a description of this layer
+     */
     @Override
     public String toString() {
         return "Max Pooling Layer { filter width:" + filterWidth + ", filter height: " + filterHeight + ", stride:" + stride + "}";
