@@ -36,21 +36,39 @@ import deepnetts.util.Debugger;
 import java.util.Collection;
 
 /**
- * Evaluation method for binary and multi-class classifiers.
- * Calculates classification performance metrics, how good is it at predicting class of something.
+ * Evaluates a classifier on a test set: fills a confusion matrix and
+ * computes the metrics.
  *
- * http://www.ritchieng.com/machine-learning-evaluate-classification-model/
- * http://scikit-learn.org/stable/modules/model_evaluation.html
- * http://notesbyanerd.com/2014/12/17/multi-class-performance-measures/
- * https://en.wikipedia.org/wiki/Confusion_matrix
- * https://stats.stackexchange.com/questions/21551/how-to-compute-precision-recall-for-multiclass-multilabel-classification
- * http://scikit-learn.org/stable/modules/model_evaluation.html#confusion-matrix
+ * <pre>{@code
+ * ClassifierEvaluator evaluator = new ClassifierEvaluator();
+ * ClassificationMetrics metrics = evaluator.evaluate(net, testSet);
+ * System.out.println(evaluator.getConfusionMatrix());
+ * }</pre>
  *
- * Micro and macro averaging: https://datascience.stackexchange.com/questions/15989/micro-average-vs-macro-average-performance-in-a-multiclass-classification-settin
- * I'm doing macro
+ * <p>The classes come from the test set's target column names:
+ * <ul>
+ *   <li><b>One target column: a binary classifier.</b> An output at or
+ *       above the {@linkplain #setThreshold(float) threshold} (0.5)
+ *       predicts positive. Targets must be exactly 0 or 1; other examples
+ *       are not counted.
+ *   <li><b>Several target columns: a multiclass classifier.</b> The
+ *       predicted class is the output with the largest value, the actual
+ *       class the target with the largest value. The matrix gets an
+ *       extra first class {@code none}, which stays empty.
+ * </ul>
  *
-
- */                                         
+ * <p>For a multiclass classifier {@link #evaluate evaluate} returns the
+ * <i>macro average</i>: each metric is computed for each class (that
+ * class against the rest) and then averaged, so every class counts the
+ * same however many examples it has.
+ *
+ * @implNote With more than two classes, the per-class TN is 0
+ *, so the averaged {@code ACCURACY} is the mean of
+ *           TP / (TP + FP + FN), lower than the share of correct
+ *           predictions (0.53 against 0.76 in a test). A class that is
+ *           never predicted makes {@code PRECISION} {@code NaN}.
+ * @since 4.0.0
+ */
 public class ClassifierEvaluator implements Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> { // use Classifier as a generic, wrap convolutional network with classifier
 
     /**
@@ -95,10 +113,21 @@ public class ClassifierEvaluator implements Evaluator<NeuralNetwork, DataSet<? e
     }
 
     /**
-     * Performs classifier evaluation and returns classification performance metrics.
-     * @param neuralNet
-     * @param testSet
-     * @return 
+     * Evaluates the network on the test set. Each call starts a new
+     * confusion matrix.
+     *
+     * @param neuralNet the network
+     * @param testSet the test set, with target column names
+     * @return for a binary classifier its metrics; otherwise the macro
+     *         average, with the averages stored under {@code ACCURACY},
+     *         {@code PRECISION}, {@code RECALL} and {@code F1SCORE}
+     * @throws IllegalArgumentException if the test set has several target
+     *         columns without names
+     * @implNote In the macro average, the getters such as
+     *           {@link ClassificationMetrics#getAccuracy()} are computed from
+     *           summed counts in which FN is the sum of the false positives,
+     *           so they don't match the stored averages. Read
+     *           the stored values with {@code get}.
      */
     @Override
     public  ClassificationMetrics evaluate(NeuralNetwork neuralNet, DataSet<? extends MLDataItem> testSet) { // NeuralNetwork, DataSet<?>
@@ -250,16 +279,34 @@ public class ClassifierEvaluator implements Evaluator<NeuralNetwork, DataSet<? e
             return maxIdx+1;
     }
 
+    /**
+     * Returns the threshold for binary classifiers.
+     *
+     * @return the threshold, 0.5 by default
+     */
     public float getThreshold() {
         return threshold;
     }
 
+    /**
+     * Sets the threshold for binary classifiers: an output at or above it
+     * predicts the positive class. A higher threshold gives fewer positive
+     * predictions: higher precision, lower recall.
+     *
+     * @param threshold the threshold, usually between 0 and 1
+     */
     public void setThreshold(float threshold) {
         this.threshold = threshold;
     }
 
     // ali kako po klasama? ovo je za sve klase zajedno
     //  macro-average will compute the metric independently for each class and then take the averag
+    /**
+     * Returns the macro average of the per-class metrics of the last
+     * multiclass evaluation.
+     *
+     * @return the average; see {@link #evaluate evaluate}
+     */
     public ClassificationMetrics getMacroAverage() {
         float accuracySum = 0, precisionSum = 0, recallSum = 0, f1scoreSum = 0;
         int tpSum=0, tnSum=0, fpSum=0, fnSum=0, totalSum=0;
@@ -292,13 +339,15 @@ public class ClassifierEvaluator implements Evaluator<NeuralNetwork, DataSet<? e
     }
 
     /**
-     * Calculates macro average for the given list of ClassificationMetrics.
-     * Used for multi-class classification.
-     * Its suitable for balanced classes, but if not micro averaging is more suitable.
-     * Micro averaging is summing confusion matrices for individual classes.
+     * Averages {@code ACCURACY}, {@code PRECISION}, {@code RECALL} and
+     * {@code F1SCORE} over several results, for example the folds of a
+     * cross-validation. The values are computed with the getters of each
+     * {@link ClassificationMetrics}.
      *
-     * @param metrics
-     * @return
+     * @param metrics the results; each must be a
+     *        {@code ClassificationMetrics}, otherwise the result is
+     *        unspecified
+     * @return the averages
      */
     public static EvaluationMetrics macroAverage(Collection<EvaluationMetrics> metrics) {
         float accuracySum = 0, precisionSum = 0, recallSum = 0, f1scoreSum = 0;
@@ -323,10 +372,20 @@ public class ClassifierEvaluator implements Evaluator<NeuralNetwork, DataSet<? e
         return total;
     }
     
+    /**
+     * Returns the metrics of each class from the last multiclass evaluation.
+     *
+     * @return the metrics by class name; empty after a binary evaluation
+     */
     public Map<String, ClassificationMetrics> getMetricsByClass() {
         return metricsByClass;
     }
 
+    /**
+     * Returns the confusion matrix of the last evaluation.
+     *
+     * @return the matrix, or {@code null} before the first evaluation
+     */
     public ConfusionMatrix getConfusionMatrix() {
         return confusionMatrix;
     }  

@@ -1,16 +1,22 @@
 package deepnetts.eval;
 
 /**
- * Confusion matrix contains raw classifier test results.
- * It counts number of true and false predictions with respect to actual/target class of the given examples in test(evaluation) set.
- * Rows correspond to actual/target classes, and columns to predicted
- * 
- *                    Predicted
- *                      F   T
- *  Actual/target  F   TN  FP
- *  Actual/target  T   FN  TP
+ * A <a href="https://www.deepnetts.com/cookbook/glossary/#confusion-matrix">confusion matrix</a>: how many test
+ * examples of each actual class were predicted as each class. Rows are
+ * the actual classes, columns the predicted ones, so the diagonal holds
+ * the correct predictions.
  *
- * https://en.wikipedia.org/wiki/Confusion_matrix
+ * <p>For two classes, index 0 is negative and index 1 positive:
+ * <pre>
+ *                  predicted 0   predicted 1
+ *    actual 0         TN            FP
+ *    actual 1         FN            TP
+ * </pre>
+ *
+ * <p>{@link ClassifierEvaluator} creates and fills the matrix. For more
+ * than two classes it adds a first class {@code none}, which stays empty.
+ *
+ * @since 4.0.0
  */
 public class ConfusionMatrix {
 /*
@@ -47,8 +53,13 @@ public class ConfusionMatrix {
     private static final int STRING_DEFAULT_WIDTH = 7;
 
     /**
-     * Creates a new confusion matrix for specified class labels
-     * @param classLabels
+     * Creates an empty matrix for the given classes.
+     *
+     * @param classLabels the class names, in index order; the array is
+     *        stored, not copied
+     * @throws IllegalArgumentException if {@code classLabels} is
+     *         {@code null}, has fewer than 2 names, or a name is
+     *         {@code null} or empty
      */
     public ConfusionMatrix(String[] classLabels) {
 
@@ -65,27 +76,33 @@ public class ConfusionMatrix {
     }
 
     /**
-     * Returns a value of confusion matrix at specified position.
-     * @param actualIdx target/actual class idx  - corresponds to column
-     * @param predictedIdx predicted class idx - corresponds to row
-     * @return value of confusion matrix at specified position
+     * Returns how many examples of one actual class were predicted as one
+     * class.
+     *
+     * @param actualIdx the actual class (row)
+     * @param predictedIdx the predicted class (column)
+     * @return the count
      */
     public final int get(final int actualIdx, final int predictedIdx) {
        return values[actualIdx][predictedIdx];
     }
 
     /**
-     * Increments matrix value at specified position.
+     * Adds one example to the count at the given cell.
      *
-     * @param actualIdx class idx of actual class - corresponds to row
-     * @param predictedIdx class idx of predicted class - corresponds to column
-     *
+     * @param actualIdx the actual class (row)
+     * @param predictedIdx the predicted class (column)
      */
     public final void inc(final int actualIdx, final int predictedIdx) {
         values[actualIdx][predictedIdx]++;
         totalItems++; 
     }
 
+    /**
+     * Returns the number of classes.
+     *
+     * @return the number of rows (and columns)
+     */
     public final int getClassCount() {
         return classCount;
     }
@@ -126,10 +143,10 @@ public class ConfusionMatrix {
     }
 
     /**
-     * Return true positive metric for binary classification.
-     * True positives metric tells us percent of positive examples which are recognized by the classifier as positive.
-     * Or in other words percent of correct predictions for the given positive examples. 
-     * @return true positive metric for binary classification
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#true-positive">true positives</a> of a binary
+     * classifier: the count at (1, 1).
+     *
+     * @return positive examples predicted as positive
      */
     public int getTruePositive() {
         return values[1][1];
@@ -137,15 +154,21 @@ public class ConfusionMatrix {
 
 
     /**
-     * Returns true positive metric for specified class idx for multiclass classification.
-     * True positive metric tells how many examples are correctly classified as a positive examples of the given class.
-     * @param clsIdx Index of class for which true positive value is returned
-     * @return
+     * Returns the true positives of one class: the count on the diagonal.
+     *
+     * @param clsIdx the class
+     * @return examples of the class predicted as the class
      */
     public int getTruePositive(int clsIdx) {
         return values[clsIdx][clsIdx];
     }
 
+    /**
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#true-negative">true negatives</a> of a binary
+     * classifier: the count at (0, 0).
+     *
+     * @return negative examples predicted as negative
+     */
     public int getTrueNegative() {
         return values[0][0];
     }
@@ -156,6 +179,16 @@ public class ConfusionMatrix {
     // saberi sva ostala polja, a izuzmi red i kolonu  za zadatu klasu
     // trebalo bi zapravo sabrati sva druga po dijagonali? kako racunati true neagtive za mulsti class classification a da ne dize tacnostt vestacki?
     // all non-ci instances that are not classified as c1 - sum everything just skip ci row and col
+    /**
+     * Meant to return the true negatives of one class.
+     *
+     * @param clsIdx the class
+     * @return the count at (0, 0), whatever the class
+     * @implNote Returns the count at (0, 0) for every class, instead of the
+     *           examples that are neither actually nor predicted the class.
+     *           In {@link ClassifierEvaluator}'s matrices that cell is the
+     *           empty {@code none} class, so it is 0.
+     */
     public int getTrueNegative(int clsIdx) {
         int trueNegative = 0;
 
@@ -171,10 +204,10 @@ public class ConfusionMatrix {
     }
 
     /**
-     * Returns number of false positive classifications.
-     * Items that do not belong to specific class, but they are recognized as they do 
-     * Only for binary classification
-     * @return 
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#false-positive">false positives</a> of a
+     * binary classifier: the count at (0, 1).
+     *
+     * @return negative examples predicted as positive
      */
     public int getFalsePositive() {
         return values[0][1];
@@ -182,6 +215,13 @@ public class ConfusionMatrix {
 
     // saberi celu clsIdx kolonu samo preskoci clsIdx red
     // all non-clsIdx that are classified/predicted as clsIdx
+    /**
+     * Returns the false positives of one class: its column without the
+     * diagonal.
+     *
+     * @param clsIdx the class
+     * @return examples of other classes predicted as the class
+     */
     public int getFalsePositive(int clsIdx) {
         int falsePositive = 0;
         // ovo mi nije dobro za 1 npr!s?
@@ -196,6 +236,12 @@ public class ConfusionMatrix {
     // Doublechecked: 13.4.19.
     // saberi ceo red  u kome se nalazi zadati clsIdx. znaci clsIdx red a preskoci kolonu clsIdx
     // all clsIdx that are classified as non clasIdx
+    /**
+     * Returns the false negatives of one class: its row without the diagonal.
+     *
+     * @param clsIdx the class
+     * @return examples of the class predicted as another class
+     */
     public int getFalseNegative(int clsIdx) {
         int falseNegative = 0;
 
@@ -211,39 +257,55 @@ public class ConfusionMatrix {
     }
 
     /**
-     * How many positive items has been (falsely) classified as negative.
-     * @return How many positive items has been (falsely) classified as negative
+     * Returns the <a href="https://www.deepnetts.com/cookbook/glossary/#false-negative">false negatives</a> of a
+     * binary classifier: the count at (1, 0).
+     *
+     * @return positive examples predicted as negative
      */
     public int getFalseNegative() {
         return values[1][0];
     }
 
+    /**
+     * Returns the class names.
+     *
+     * @return the stored array (not a copy)
+     */
     public final String[] getClassLabels() {
         return classLabels;
     }
 
+    /**
+     * Returns the number of examples counted: the sum of all cells.
+     *
+     * @return the total count
+     */
     public int getTotalItems() {
         return totalItems;
     }
 
     /**
-     * A label for items classified as positive which are really positive.
+     * The key under which {@link ClassificationMetrics} stores the true
+     * positives.
      */
     public static final String TRUE_POSITIVE="TruePositive";
     
     /**
-     * A label for items classified as negative which are really negative.
+     * The key under which {@link ClassificationMetrics} stores the true
+     * negatives.
      */
     public static final String TRUE_NEGATIVE="TrueNegative";
     
     /**
-     * A label for items falsely classified as positive, which are actually negative.
+     * The key under which {@link ClassificationMetrics} stores the false
+     * positives.
      */
     public static final String FALSE_POSITIVE="FalsePositive";
     
     
     /**
-     * A label for items falsely classified as negative, which are actually positive.
+     * The key under which {@link ClassificationMetrics} stores the false
+     * negatives.
      */
     public static final String FALSE_NEGATIVE="FalseNegative";
 
