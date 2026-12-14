@@ -22,32 +22,45 @@
 package deepnetts.util;
 
 /**
+ * Thrown when Deep Netts can't do what was asked, for example when a
+ * network is built with invalid settings.
  *
-
+ * <p>It is unchecked, like {@link IllegalArgumentException}.
+ *
+ * @since 4.0.0
  */
 public class DeepNettsException extends RuntimeException {
 
     /**
-     * Creates a new instance of <code>JDeepNettsException</code> without detail
-     * message.
+     * Creates an exception without a message.
      */
     public DeepNettsException() {
     }
 
     /**
-     * Constructs an instance of <code>JDeepNettsException</code> with the
-     * specified detail message.
+     * Creates an exception with a message.
      *
-     * @param msg the detail message.
+     * @param msg the message
      */
     public DeepNettsException(String msg) {
         super(msg);
     }
 
+    /**
+     * Creates an exception with a message and a cause.
+     *
+     * @param message the message
+     * @param cause the exception that caused this one
+     */
     public DeepNettsException(String message, Throwable cause) {
         super(message, cause);
     }
 
+    /**
+     * Creates an exception with a cause; the message is the cause's.
+     *
+     * @param cause the exception that caused this one
+     */
     public DeepNettsException(Throwable cause) {
         super(cause);
     }

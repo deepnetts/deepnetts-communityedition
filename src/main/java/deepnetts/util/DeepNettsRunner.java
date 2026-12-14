@@ -12,19 +12,64 @@ import java.io.IOException;
 import java.util.Properties;
 import java.util.logging.Logger;
 
+/**
+ * Command-line tool that trains a small convolutional network on images
+ * described in a properties file.
+ *
+ * <p>Properties: {@code imageWidth}, {@code imageHeight},
+ * {@code labelsFile}, {@code trainingFile}, {@code learningRate},
+ * {@code maxError}.
+ *
+ * @apiNote An early experiment: the architecture is fixed and
+ *          {@code testFile} is not used.
+ * @since 4.0.0
+ */
 public class DeepNettsRunner {
 
+    /**
+     * The default properties file, {@code "training.properties"}.
+     */
     public static final String FILE_TRAINING_PROP = "training.properties";
+    /**
+     * Property name of the image width.
+     */
     public static final String PROP_IMAGE_WIDTH = "imageWidth";
+    /**
+     * Property name of the image height.
+     */
     public static final String PROP_IMAGE_HEIGHT = "imageHeight";
+    /**
+     * Property name of the labels file.
+     */
     public static final String PROP_LABELS_FILE = "labelsFile";
+    /**
+     * Property name of the image index file.
+     */
     public static final String PROP_TRAINING_FILE = "trainingFile";
+    /**
+     * Property name of the test index file; not used.
+     */
     public static final String PROP_TEST_FILE = "testFile";
+    /**
+     * Property name of the learning rate.
+     */
     public static final String PROP_LEARNING_RATE = "learningRate";
+    /**
+     * Property name of the stop error.
+     */
     public static final String PROP_MAX_ERROR = "maxError";
 
     private static final Logger LOGGER = Logger.getLogger(DeepNetts.class.getName());
 
+    /**
+     * Loads the images, builds the network and trains it.
+     *
+     * @param trainingPropFile the properties file
+     * @throws IOException if a file can't be read
+     * @implNote The argument is ignored: the file
+     *           {@code training.properties} in the working directory is
+     *           always read.
+     */
     public void run(String trainingPropFile) throws DeepNettsException, IOException {
 //        LOGGER.set setLevel(Level.ALL);
 
@@ -94,6 +139,13 @@ public class DeepNettsRunner {
 
     }
 
+    /**
+     * Runs the tool.
+     *
+     * @param args the properties file, or none for
+     *        {@code training.properties}
+     * @throws IOException if a file can't be read
+     */
     public static void main(String[] args) throws IOException, DeepNettsException {
         String trainingPropFile;
 

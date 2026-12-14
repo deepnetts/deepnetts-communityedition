@@ -25,7 +25,12 @@ import java.util.logging.Logger;
 
 
 /**
- * Static utility class for finding the number of physical CPU cores.
+ * Finds the number of physical CPU cores, without hyper-threads.
+ * Adapted from the Apache-licensed java-physical-cores project.
+ *
+ * @apiNote Nothing in the library calls this class; the default thread
+ *          count uses {@link Runtime#availableProcessors()} instead.
+ * @since 4.0.0
  */
 public class PhysicalCores {
 
@@ -38,22 +43,15 @@ public class PhysicalCores {
     private PhysicalCores() { }
 
     /**
-     * <p>
-     * Returns the number of "physical" hardware threads available.
-     * On a machien with hyper threading, this value may be less than the number
-     * reported by {@link Runtime#availableProcessors()}.
-     * If you are running on a virtual machine, the value returned will be the
-     * number of cores assigned to the VM, not the actual number of physical
-     * cores on the machine.
-     * Likewise, if the number of cores available to this process is less than the
-     * installed number, the available number will be returned.
-     * </p>
-     * <p>
-     * The first call to the method may take a long time, especially on Windows.
-     * Subsequent calls will return a cached value.
-     * The method is threadsafe.
-     * </p>
-     * @return number of physical cores, or {@code null} if it could not be determined
+     * Returns the number of physical cores, without hyper-threads. On a
+     * virtual machine it is the number of cores given to the machine.
+     *
+     * <p>The first call can be slow, especially on Windows; later calls return
+     * the cached value. Thread-safe.
+     *
+     * @return the number of cores, or {@code null} if it can't be found
+     * @implNote On Windows this uses the {@code WMIC} command, which recent
+     *           Windows versions no longer include.
      */
     public static Integer physicalCoreCount() {
         return LazyHolder.physicalCoreCount;

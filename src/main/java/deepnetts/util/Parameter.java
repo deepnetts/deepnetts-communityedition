@@ -25,27 +25,53 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
+ * A named value.
  *
-
+ * @param <T> the type of the value
+ * @apiNote Nothing in the library uses this class or {@link Parameters}.
+ *          For hyperparameter search use {@link deepnetts.automl.Parameter}.
+ * @since 4.0.0
  */
 public class Parameter<T> {
     String name;
     T value;
 
 
+    /**
+     * Creates a parameter.
+     *
+     * @param name the name
+     * @param value the value
+     */
     public Parameter(String name, T value) {
         this.value = value;
         this.name = name;
     }
 
+    /**
+     * Returns the name.
+     *
+     * @return the name
+     */
     public String getName() {
         return name;
     }      
     
+    /**
+     * Returns the value.
+     *
+     * @return the value
+     */
     public T getValue() {
         return value;
     }
     
+    /**
+     * Returns the parameters as a fixed-size list.
+     *
+     * @param a the parameters
+     * @return the list
+     */
     public static List<Parameter> listOf(Parameter ... a) {
         return Arrays.asList(a);
     }
