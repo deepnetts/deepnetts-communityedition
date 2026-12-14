@@ -12,12 +12,27 @@ import deepnetts.tensor.Tensor4D;
 import deepnetts.tensor.TensorBase;
 
 /**
- * Implementation of ADADELTA which is a modification of AdaGrad that uses only a limited window of previous gradients.
- * Warning: Implementation of this optimizer is experimental and still unstable.
+ * AdaDelta: an experimental optimizer that sets each weight's step size
+ * from the ratio of its recent step sizes to its recent gradients, so it
+ * needs no learning rate.
  *
- * @see Optimizer
+ * <p>This implementation is unfinished. Use {@link AdamOptimizer} or
+ * {@link RmsPropOptimizer} instead.
+ *
+ * @implNote
+ * <ul>
+ *   <li>The learning rate is ignored, and each step size is limited to
+ *       {@code 0.01 * gradient}.
+ *   <li>Gradients are limited to the range -0.9 to 0.9.
+ *   <li>The bias correction never changes, although the class listens
+ *       to epoch events for it.
+ *   <li>This class is not {@code Serializable}, so a network trained
+ *       with it cannot be saved.
+ * </ul>
  * @see AdaGradOptimizer
- * @see <a href="https://arxiv.org/pdf/1212.5701">ADADELTA Paper</a>
+ * @see <a href="https://arxiv.org/pdf/1212.5701">Zeiler, ADADELTA: An
+ *      Adaptive Learning Rate Method</a>
+ * @since 4.0.0
  */
 public final class AdaDeltaOptimizer implements Optimizer, TrainingListener {
    /*
@@ -60,6 +75,12 @@ public final class AdaDeltaOptimizer implements Optimizer, TrainingListener {
     // povecaj pocetni gradijent, nek ga izracuna sa sgd ili uradi bias correction /0.1 je kao *10
     
     // https://datascience.stackexchange.com/questions/121790/what-exactly-is-gradient-norm
+    /**
+     * Creates this optimizer for the given layer.
+     * 
+     * @param layer the layer whose weights this optimizer changes; its
+     *        weights must already exist
+     */
     public AdaDeltaOptimizer(AbstractLayer layer) {
 
         this.movAvgGradSqrSum = (TensorBase)layer.getDeltaWeights().copy();// moving average of sqyared gradient sum
@@ -100,6 +121,12 @@ public final class AdaDeltaOptimizer implements Optimizer, TrainingListener {
     // a ova metoda zapravo racuna delta weight
     // a mozes da psistupas starima preko layera ako treba
     // ovo ispod cak deluje dobro
+    /**
+     * {@inheritDoc}
+     * 
+     * @throws DeepNettsException if {@code idxs} does not have 2 or 4
+     *         indexes
+     */
     @Override
     public float calculateDeltaWeight(float grad, final int... idxs) { 
         if (Math.abs(grad) > 0.9f) grad = Math.signum(grad)*0.9f; // 
@@ -188,6 +215,12 @@ public final class AdaDeltaOptimizer implements Optimizer, TrainingListener {
     }
 
     // https://ruder.io/optimizing-gradient-descent/index.html#adam
+    /**
+     * Meant to advance the bias correction at the start of each epoch; it
+     * has no effect, because of the starting values.
+     * 
+     * @param event the training event
+     */
     @Override
     public void handleEvent(TrainingEvent event) {
         if (event.getType() == TrainingEvent.EPOCH_STARTED) {
@@ -200,16 +233,35 @@ public final class AdaDeltaOptimizer implements Optimizer, TrainingListener {
         }
     }
 
+    /**
+     * Stores the learning rate, which this optimizer does not use.
+     * 
+     * @param learningRate ignored
+     */
     @Override
     public void setLearningRate(float learningRate) {
         this.learningRate = learningRate;
     }
 
+    /**
+     * Not supported.
+     * 
+     * @param grad ignored
+     * @return never returns
+     * @throws UnsupportedOperationException always
+     */
     @Override
     public TensorBase calculateDeltaWeight(TensorBase grad) {
         throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
     }
 
+    /**
+     * Not supported.
+     * 
+     * @param grad ignored
+     * @return never returns
+     * @throws UnsupportedOperationException always
+     */
     @Override
     public Tensor1D calculateDeltaBias(Tensor1D grad) {
         throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody

@@ -6,32 +6,78 @@ import deepnetts.tensor.TensorBase;
 import deepnetts.util.DeepNettsException;
 
 /**
- * Optimization technique to tune network's weights parameters used by training algorithm.
+ * Computes how much each weight and bias changes in one training step,
+ * from its gradient. Layers call it during the backward pass and add the
+ * returned change to their weight changes.
+ *
+ * <p>Create optimizers with {@link #create(OptimizerType, AbstractLayer)};
+ * the trainer does this for every layer when training starts.
+ *
+ * @see OptimizerType
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#optimizer">Glossary: optimizer</a>
+ * @since 4.0.0
  */
 public interface Optimizer {
-    /**
-    * Smoothing term to prevent division by zero if sqr grad sum becomes zero   1e-8 should be also tried
-    * https://d2l.ai/chapter_optimization/adagrad.html   1e-6
-    * The value to use is 1e-6, 1e-8, Keras uses 1e-7 for adam
-    */
 //    public float EPS = 1e-6f;
     
+    /**
+     * Returns the change for one weight. Adaptive optimizers also update the
+     * state they keep for that weight.
+     * 
+     * @param gradient the gradient of the loss with respect to the weight
+     * @param index the position of the weight: {@code row, column} for a
+     *        fully connected layer, or four indexes for a convolutional filter
+     * @return the change to add to the weight
+     */
     public float calculateDeltaWeight(final float gradient, final int... index);
    
+    /**
+     * Turns a whole tensor of gradients into weight changes, in place.
+     * 
+     * @param grad the gradients; replaced by the changes
+     * @return {@code grad}
+     * @throws UnsupportedOperationException in every optimizer except SGD and
+     *         momentum
+     */
     public TensorBase calculateDeltaWeight(final TensorBase grad);
 
     
+    /**
+     * Returns the change for one bias.
+     * 
+     * @param gradient the gradient of the loss with respect to the bias
+     * @param idx the index of the bias
+     * @return the change to add to the bias
+     */
     public float calculateDeltaBias(final float gradient, final int idx);
     
+    /**
+     * Turns a vector of bias gradients into bias changes, in place.
+     * 
+     * @param grad the gradients; replaced by the changes
+     * @return {@code grad}
+     * @throws UnsupportedOperationException in every optimizer except SGD and
+     *         momentum
+     */
     public Tensor1D calculateDeltaBias(final Tensor1D grad);
     
+    /**
+     * Sets the learning rate used from now on. The trainer calls this method,
+     * for example for learning rate decay.
+     * 
+     * @param learningRate the new learning rate
+     */
     public void setLearningRate(float learningRate);
     
     /**
-     * Factory method to create different types of optimizers
-     * @param type
-     * @param layer
-     * @return 
+     * Creates an optimizer of the given type for the given layer. The
+     * optimizer reads the layer's learning rate and momentum now, so set them
+     * on the layer first.
+     * 
+     * @param type the type of optimizer
+     * @param layer the layer whose weights it changes; its weights must
+     *        already exist
+     * @return a new optimizer
      */
     public static Optimizer create(OptimizerType type, AbstractLayer layer) {
         switch (type) {
@@ -52,7 +98,15 @@ public interface Optimizer {
         }
     }        
     
+    /**
+     * Position of the row in the {@code index} argument of
+     * {@link #calculateDeltaWeight(float, int...)}.
+     */
     public final static int ROW_IDX=0;
+    /**
+     * Position of the column in the {@code index} argument of
+     * {@link #calculateDeltaWeight(float, int...)}.
+     */
     public final static int COL_IDX=1;
 //    public final static int DEPTH_IDX=2;
 //    public final static int FOURTH_DIM_IDX=3;

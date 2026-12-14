@@ -10,35 +10,42 @@ import deepnetts.tensor.Tensor4D;
 import deepnetts.tensor.TensorBase;
 import java.io.Serializable;
 
-/**
- * Implementation of Adam optimizer which uses an estimation of a gradient statistic (mean and variance) to adjust learning rate for each weight.
- * Adaptive Moment Estimation (Adam) is a method that computes adaptive learning rates for each parameter/weight.
- * 
- * Recommended(default) settings:
- *      learningRate=0.001
- *      epsilon=1e-8 small constant to prevent division by zero / ensure numerical stability
- *      beta1=0.9   exponential decay rate for the first moment estimate(mean) 
- *      beta2=0.999 exponential decay rate for the second moment estimate(mean)
- *      biasCorrection1=0.9 correct exp avg in initial iterations when it is 0
- *      biasCorrection2=0.999 correct exp avg in initial iterations when it is 0
- * 
- * FORMULAS:
- * 
- *      g(t) is a gradient at step t
- * 
- *      m(t)=beta1*m(t-1) + (1-beta1)*g(t)  estimate of a gradient mean using exponential moving average of gradients
- *      v(t)=beta2*v(t-1) + (1-beta2)*g(t)^2  estimate of a gradient variance using exponential moving average of grad squares
- * 
- *                          -learningRate * m(t)                
- *      deltaWeight(t) = __________________________   
- *                          sqrt(v(t))+epsilon
- *
- * 
- * Paper: ADAM: A METHOD FOR STOCHASTIC OPTIMIZATION https://arxiv.org/abs/1412.6980
- * 
- */
 
 // on ga prakticno centrira/normalizuje/standardizuje, oduzima mean i deli sa std!
+/**
+ * Adam: combines momentum with RMSprop. For each weight it keeps a moving
+ * average of the gradients, {@code m}, and of the squared gradients,
+ * {@code v}:
+ * <pre>
+ *   m = 0.9 * m + 0.1 * gradient
+ *   v = 0.999 * v + 0.001 * gradient^2
+ *   change = -learningRate * m' / (sqrt(v') + 1e-8)
+ * </pre>
+ * where {@code m'} and {@code v'} are {@code m} and {@code v} divided by
+ * {@code 1 - 0.9^t} and {@code 1 - 0.999^t}. This "bias correction"
+ * makes up for {@code m} and {@code v} starting at 0. With these
+ * defaults, a learning rate of 0.001 is typical.
+ *
+ * <p>The trainer registers this optimizer as a {@link TrainingListener},
+ * so it can update the bias correction.
+ *
+ * @implNote Differences from the paper:
+ * <ul>
+ *   <li>{@code t} is the epoch number, not the step number, so within an
+ *       epoch the bias correction stays the same. With a constant
+ *       gradient, the first epoch's steps drift from 1 to about 2 and
+ *       then to 0.4 times the learning rate.
+ *   <li>Gradients are limited to the range -0.9 to 0.9.
+ *   <li>In batch mode each sample of a batch counts as a separate step,
+ *       so the change of a batch grows with the batch size.
+ *   <li>{@code v} starts as a copy of the layer's current weight changes,
+ *       not as 0. After a first training, some are negative, so training
+ *       the same network again makes the weights {@code NaN}.
+ * </ul>
+ * @see <a href="https://arxiv.org/abs/1412.6980">Kingma and Ba, Adam: A
+ *      Method for Stochastic Optimization</a>
+ * @since 4.0.0
+ */
 public final class AdamOptimizer implements Serializable, Optimizer, TrainingListener {
    /*
     https://machinelearningmastery.com/adam-optimization-from-scratch/
@@ -56,30 +63,107 @@ public final class AdamOptimizer implements Serializable, Optimizer, TrainingLis
     
     private static final long serialVersionUID = 6890113339772540541L;    
     
+    /**
+     * The global learning rate.
+     *
+     * @serial
+     */
     private float learningRate; // global learning rate 
     
     // moving average sum of sqared gradients
+    /**
+     * {@code v}: the moving average of the squared gradients of each weight.
+     *
+     * @serial
+     */
     private final TensorBase movAvgGradSqrSum;  
+    /**
+     * {@code movAvgGradSqrSum} as a {@code Tensor2D}, or {@code null}.
+     *
+     * @serial
+     */
     private Tensor2D movAvgGradSqrSum2D;  
+    /**
+     * {@code movAvgGradSqrSum} as a {@code Tensor4D}, or {@code null}.
+     *
+     * @serial
+     */
     private Tensor4D movAvgGradSqrSum4D;  
+    /**
+     * {@code v} for each bias.
+     *
+     * @serial
+     */
     private final Tensor1D movAvgBiasGradSqrSum;
     
     // moving average of sradient sum
+    /**
+     * {@code m}: the moving average of the gradients of each weight.
+     *
+     * @serial
+     */
     private final  TensorBase movAvgGradSum;  // add prev grad sum not only sqr sum
+    /**
+     * {@code movAvgGradSum} as a {@code Tensor2D}, or {@code null}.
+     *
+     * @serial
+     */
     private  Tensor2D movAvgGradSum2D;
+    /**
+     * {@code movAvgGradSum} as a {@code Tensor4D}, or {@code null}.
+     *
+     * @serial
+     */
     private  Tensor4D movAvgGradSum4D;
+    /**
+     * {@code m} for each bias.
+     *
+     * @serial
+     */
     private final  Tensor1D movAvgBiasGradSum;
     
+    /**
+     * The decay rate of {@code m}, 0.9.
+     *
+     * @serial
+     */
     private final float beta1=0.9f;
+    /**
+     * The decay rate of {@code v}, 0.999.
+     *
+     * @serial
+     */
     private final float beta2=0.999f;
     
     // bias correction factor for mov avg in the beggining, since it is zero
+    /**
+     * {@code beta1} to the power of the epoch number.
+     *
+     * @serial
+     */
     private float biasCorrection1=0.9f;        
+    /**
+     * {@code beta2} to the power of the epoch number.
+     *
+     * @serial
+     */
     private float biasCorrection2=0.999f;  
     
+    /**
+     * A small number that prevents division by zero.
+     *
+     * @serial
+     */
     private float eps = 1e-8f; // in original paper e-8 in keras e-7    
         
     
+    /**
+     * Creates this optimizer for the given layer, with the layer's current
+     * learning rate.
+     * 
+     * @param layer the layer whose weights this optimizer changes; its
+     *        weights must already exist
+     */
     public AdamOptimizer(AbstractLayer layer) {
         this.learningRate = layer.getLearningRate();
 
@@ -108,6 +192,12 @@ public final class AdamOptimizer implements Serializable, Optimizer, TrainingLis
     // https://medium.com/@weidagang/demystifying-the-adam-optimizer-in-machine-learning-4401d162cb9e
     // https://www.geeksforgeeks.org/adam-optimizer/
      // https://ruder.io/optimizing-gradient-descent/index.html#adam
+    /**
+     * {@inheritDoc}
+     * 
+     * @throws DeepNettsException if {@code idxs} does not have 2 or 4
+     *         indexes
+     */
     @Override
     public float calculateDeltaWeight(float grad, final int... idxs) {
         if (Math.abs(grad) > 0.9f) grad = Math.signum(grad)*0.9f; // limit gradients
@@ -167,6 +257,12 @@ public final class AdamOptimizer implements Serializable, Optimizer, TrainingLis
         return deltaBias;
     }
     
+    /**
+     * At the start of each epoch, advances the bias correction by one
+     * step.
+     * 
+     * @param event the training event
+     */
     @Override
     public void handleEvent(TrainingEvent event) {
         if (event.getType() == TrainingEvent.EPOCH_STARTED) {
@@ -181,11 +277,25 @@ public final class AdamOptimizer implements Serializable, Optimizer, TrainingLis
         this.learningRate = learningRate;
     }    
 
+    /**
+     * Not supported.
+     * 
+     * @param grad ignored
+     * @return never returns
+     * @throws UnsupportedOperationException always
+     */
     @Override
     public TensorBase calculateDeltaWeight(TensorBase grad) {
         throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
     }
 
+    /**
+     * Not supported.
+     * 
+     * @param grad ignored
+     * @return never returns
+     * @throws UnsupportedOperationException always
+     */
     @Override
     public Tensor1D calculateDeltaBias(Tensor1D grad) {
         throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
