@@ -5,14 +5,18 @@ import deepnetts.data.MLDataItem;
 
 
 /**
- * Generic interface for deep learning training algorithm.
+ * A training algorithm: something that changes a model so that it fits
+ * the given examples.
+ *
+ * @see BackpropagationTrainer
+ * @since 4.0.0
  */
 public interface Trainer {
     
         /**
-         * Trains this model using specified training set.
-         * 
-         * @param trainingSet Example data to train this model.
+         * Trains the model on the given examples.
+         *
+         * @param trainingSet the examples, each an input with its target output
          */
         public void train(DataSet<? extends MLDataItem> trainingSet);
 }

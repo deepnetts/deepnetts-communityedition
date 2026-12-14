@@ -18,30 +18,86 @@ import java.util.Properties;
 import java.util.logging.Logger;
 
 /**
- * Split data set into k parts of equal sizes (folds), then
- * train model with k-1 folds, and validate with remaining 1 fold. 
- * Repeat that k times each with different validation fold.
- * Commonly used technique to estimate generalization ability of the model.
+ * K-fold cross-validation: an estimate of how well a network will do on
+ * new data, more reliable than one validation set.
+ *
+ * <p>The data is split into {@code k} parts (folds). The network is
+ * trained {@code k} times, each time on {@code k - 1} folds, and
+ * evaluated on the fold it didn't see. Every sample is used for
+ * validation exactly once.
+ *
+ * <pre>{@code
+ * KFoldCrossValidation cv = KFoldCrossValidation.builder()
+ *         .model(net)                      // copied, not trained
+ *         .trainingSet(dataSet)
+ *         .numSplits(5)
+ *         .evaluator(new ClassifierEvaluator())
+ *         .build();
+ * cv.run();
+ * EvaluationMetrics average = cv.getMacroAverage();
+ * NeuralNetwork best = cv.getBestNetwork();
+ * }</pre>
+ *
+ * @implNote The fold sizes are rounded down to whole percent: with 3
+ * folds each is 33% and 1% of the data is never used; with 6 folds
+ * {@code run} throws {@code IllegalArgumentException}. Use 2, 4, 5 or 10
+ * folds.
+ *
+ * @see <a href="https://www.deepnetts.com/cookbook/glossary/#evaluation">Glossary: evaluation</a>
+ * @since 4.0.0
  */
 public class KFoldCrossValidation {
     /*
      * https://svn.code.sf.net/p/java-ml/code/trunk/src/net/sf/javaml/classification/evaluation/CrossValidation.java
      * http://scikit-learn.org/stable/modules/cross_validation.html#stratified-k-fold
      */
+    /**
+     * The number of folds.
+     */
     private int numSplits; //number of folds
     
+    /**
+     * The network to copy for each fold.
+     */
     private NeuralNetwork neuralNetwork; // arhitektura neuronske mreze
 
+    /**
+     * All the data, to split into folds.
+     */
     private DataSet<?> trainingSet;
   
+    /**
+     * Measures each trained network on its validation fold.
+     */
     private Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> evaluator; // mogao bi u logu da ispisuje rezultate evaluacije kao json    
       
+    /**
+     * The trained network of each fold.
+     */
     private List<NeuralNetwork> trainedNetworks; // list of trained networks - one for each validation fold
+    /**
+     * The result of each fold.
+     */
     private List<TrainingResult> trainingResults;
+    /**
+     * The metrics of each fold.
+     */
     private List<EvaluationMetrics> evaluationResults;
+    /**
+     * The best fold's metrics, and the average over all folds.
+     */
     private EvaluationMetrics bestResult, macroAverage;
+    /**
+     * The network of the best fold.
+     */
     private NeuralNetwork bestNetwork;    
+    /**
+     * A listener added to each fold's training, or {@code null}.
+     */
     private TrainingListener trainingListener;
+    /**
+     * The index of the best fold.
+     */
     private int bestIdx;    
     
       private static final Logger LOGGER = Logger.getLogger(DeepNetts.class.getName());
@@ -51,10 +107,25 @@ public class KFoldCrossValidation {
     // TODO: repeat koliko puta da ponovi krosvalidaciju sa ralicitim podelama data set
 
     // prevent instantiation using constructor, allow only using builder
+    /**
+     * Creates an empty instance. Use {@link #builder()}.
+     */
     private KFoldCrossValidation() {
     }
 
     
+    /**
+     * Runs the cross-validation: trains one copy of the network per fold and
+     * evaluates it.
+     *
+     * <p>The best fold is the one with the highest F1 score for a classifier
+     * evaluator, or the highest R squared otherwise.
+     *
+     * @throws ClassCastException if the data set is neither a
+     *         {@code TabularDataSet} nor an {@code ImageSet}
+     * @throws NullPointerException if the model, data or evaluator was not
+     *         set
+     */
     public void run() {
         // split the training set into folds
         DataSet[] folds = (DataSet[]) trainingSet.split(numSplits);
@@ -143,10 +214,18 @@ public class KFoldCrossValidation {
                              
     }
 
+    /**
+     * Returns a new builder, the only way to create this class.
+     *
+     * @return a new builder
+     */
     public static Builder builder() {
         return new Builder();
     }
 
+    /**
+     * Returns whether {@code em} beats the best result so far.
+     */
     private boolean isBetter(EvaluationMetrics em, EvaluationMetrics bestResult, String metricName) {
         if (bestResult==null) return true;
         if (em.get(metricName) > bestResult.get(metricName)) {
@@ -156,59 +235,128 @@ public class KFoldCrossValidation {
         }
     }
 
+    /**
+     * Returns the metrics of the best fold.
+     *
+     * @return the metrics, or {@code null} before {@link #run()}
+     */
     public EvaluationMetrics getBestResult() {
         return bestResult;
     }
 
+    /**
+     * Returns each metric averaged over all folds, the main result of
+     * cross-validation.
+     *
+     * @return the average metrics, or {@code null} before {@link #run()}
+     */
     public EvaluationMetrics getMacroAverage() {
         return macroAverage;
     }
         
+    /**
+     * Returns the trained network of the best fold.
+     *
+     * @return the network, or {@code null} before {@link #run()}
+     */
     public NeuralNetwork getBestNetwork() {
         return bestNetwork;
     }
 
+    /**
+     * Returns one result per fold, in fold order. Each has the fold number as
+     * the {@code "fold"} property.
+     *
+     * @return the results, or {@code null} before {@link #run()}
+     */
     public List<TrainingResult> getTrainingResults() {
         return trainingResults;
     }
 
+    /**
+     * Returns the listener added to each fold's training.
+     *
+     * @return the listener, or {@code null}
+     */
     public TrainingListener getTrainingListener() {
         return trainingListener;
     }
 
     /**
-     * Builder object for KFoldCrossValidation.
+     * Sets up a {@link KFoldCrossValidation}. The model, training set,
+     * number of folds and evaluator are all required.
      */
     public static class Builder {
 
         KFoldCrossValidation kFoldCV = new KFoldCrossValidation();
 
+        /**
+         * Sets the number of folds.
+         *
+         * @param numSplits the number of folds, at least 2
+         * @return this builder
+         */
         public Builder numSplits(int numSplits) {
            kFoldCV.numSplits = numSplits;
            return this;
         }
 
+        /**
+         * Sets the network. Each fold trains a copy, with the same settings and
+         * starting weights; the given network itself is not trained.
+         *
+         * @param neuralNet the network, with its trainer set up
+         * @return this builder
+         */
         public Builder model(NeuralNetwork neuralNet) {
             kFoldCV.neuralNetwork = neuralNet;
             return this;
         }
 
         // training set, add test set
+        /**
+         * Sets the data to split into folds.
+         *
+         * @param dataSet a {@code TabularDataSet} or an {@code ImageSet}
+         * @return this builder
+         */
         public Builder trainingSet(DataSet dataSet) {
             kFoldCV.trainingSet = dataSet;
             return this;
         }          
 
+        /**
+         * Sets the evaluator, such as {@code ClassifierEvaluator} or
+         * {@code RegresionEvaluator}.
+         *
+         * @param evaluator the evaluator
+         * @return this builder
+         */
         public Builder evaluator(Evaluator<NeuralNetwork, DataSet<? extends MLDataItem>> evaluator) {
             kFoldCV.evaluator = evaluator;
             return this;
         }
         
+        /**
+         * Sets a listener to add to each fold's training, for example to show
+         * progress.
+         *
+         * @param trainingListener the listener
+         * @return this builder
+         * @throws NullPointerException if {@code trainingListener} is
+         *         {@code null}
+         */
         public Builder trainingListener(TrainingListener trainingListener) {            
             kFoldCV.trainingListener = Objects.requireNonNull(trainingListener, "TrainingListener must not be Null!");
             return this;            
         }        
         
+        /**
+         * Returns the cross-validation, ready to
+         * {@link KFoldCrossValidation#run()}.
+         *
+         * @return the cross-validation
+         */
         public KFoldCrossValidation build() {
             return kFoldCV;
         }
