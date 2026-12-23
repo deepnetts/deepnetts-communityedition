@@ -10,6 +10,8 @@ import javax.visrec.ml.eval.EvaluationMetrics;
 import deepnetts.net.ConvolutionalNetwork;
 import deepnetts.net.FeedForwardNetwork;
 import deepnetts.net.layers.FullyConnectedLayer;
+import deepnetts.net.loss.BinaryCrossEntropyLoss;
+import deepnetts.net.loss.CrossEntropyLoss;
 import deepnetts.net.loss.LossFunction;
 import deepnetts.util.FileIO;
 import java.io.IOException;
@@ -29,6 +31,7 @@ import deepnetts.net.layers.MaxPoolingLayer;
 import deepnetts.net.train.opt.AdaDeltaOptimizer;
 import deepnetts.net.train.opt.AdamOptimizer;
 import deepnetts.net.train.opt.LearningRateDecay;
+import deepnetts.tensor.Tensor1D;
 import deepnetts.tensor.Tensor2D;
 import deepnetts.tensor.TensorBase;
 import deepnetts.util.Debugger;
@@ -70,6 +73,8 @@ import java.util.logging.Logger;
  *         <td>{@code false}</td></tr>
  *     <tr><th scope="row">{@link #setEarlyStopping(boolean)}</th>
  *         <td>{@code false}</td></tr>
+ *     <tr><th scope="row">{@link #setClassWeights(ClassWeights)}</th>
+ *         <td>on only for imbalanced classes</td></tr>
  *   </tbody>
  * </table>
  *
@@ -88,6 +93,8 @@ import java.util.logging.Logger;
  * @since 4.0.0
  */
 public class BackpropagationTrainer implements Trainer, Serializable {
+
+    private static final long serialVersionUID = -1958466558128441351L;
 
     /**
      * The most epochs to train; see {@link #setStopEpochs(long)}.
@@ -193,6 +200,19 @@ public class BackpropagationTrainer implements Trainer, Serializable {
      */
     private boolean shuffle = false;
 
+    /**
+     * The class weights that the user chose, or {@code null} to let the
+     * trainer decide; see {@link #setClassWeights(ClassWeights)}.
+     *
+     * @serial
+     */
+    private ClassWeights classWeights;
+
+    /**
+     * The weight of each class in the current training, or {@code null} for
+     * none. Computed when training starts.
+     */
+    private transient float[] classWeightValues;
     
     /**
      * The network this trainer trains.
@@ -397,6 +417,9 @@ public class BackpropagationTrainer implements Trainer, Serializable {
      * the network is in inference mode, and for an {@code ImageSet} the
      * network gets the image preprocessing of the data set.
      *
+     * <p>For classification, it also counts the samples of each class and
+     * computes the class weights; see {@link #setClassWeights(ClassWeights)}.
+     *
      * @implNote If the loss becomes {@code NaN}, training stops; the weights
      * stay {@code NaN} and {@link #getTrainingLoss()} returns the previous
      * loss. The trainer also stores each sample's loss in the data set, with
@@ -404,8 +427,11 @@ public class BackpropagationTrainer implements Trainer, Serializable {
      *
      * @param trainingSet the examples; their inputs and targets must match
      *        the network's input and output layers
+     * @throws ArrayIndexOutOfBoundsException if the network has one output
+     *         and a cross-entropy loss, and a target does not round to 0 or 1
      * @throws IllegalArgumentException if the training set is {@code null}
-     *         or empty
+     *         or empty, or if the number of weights given to
+     *         {@link ClassWeights#of(float...)} is not the number of classes
      */
     @Override
     public void train(DataSet<? extends MLDataItem> trainingSet) {
@@ -475,6 +501,8 @@ public class BackpropagationTrainer implements Trainer, Serializable {
         LOGGER.info("TRAINING NEURAL NETWORK");
         LOGGER.info("------------------------------------------------------------------------");
 
+        classWeightValues = prepareClassWeights();
+
         fireTrainingEvent(TrainingEvent.STARTED);
         startTraining = System.currentTimeMillis();
         
@@ -501,6 +529,7 @@ public class BackpropagationTrainer implements Trainer, Serializable {
                 sampleCounter++;
                 neuralNet.setInput(tsItem.getInput());   // set network input and automaticaly trigger  forward pass
                 outputError = lossFunction.addPatternError(neuralNet.getOutputAsTensor(), tsItem.getTargetOutput()); // error for batch
+                if (classWeightValues != null) applyClassWeights(outputError, tsItem.getTargetOutput());
                 tsItem.setError(lossFunction.getPatternLoss()); // kako ovde dobiti i setovat error sa losom za tekuci item?
                 neuralNet.setOutputError(outputError);
                 neuralNet.backward(); // do the backward propagation using current outputError - should I use outputError as a param here?
@@ -915,6 +944,210 @@ public class BackpropagationTrainer implements Trainer, Serializable {
     public BackpropagationTrainer setShuffle(boolean shuffle) {
         this.shuffle = shuffle;
         return this;
+    }
+
+    /**
+     * Returns the class weights set with
+     * {@link #setClassWeights(ClassWeights)}.
+     *
+     * @return the class weights, or {@code null} if none were set, even if
+     *         the trainer turned them on by itself
+     */
+    public ClassWeights getClassWeights() {
+        return classWeights;
+    }
+
+    /**
+     * Sets how much the samples of each class count in training. Use it when
+     * some classes have far fewer samples than others.
+     *
+     * <p>If you never call this method, the trainer decides when training
+     * starts: if the largest class has at least 5 times as many samples as the
+     * smallest, it uses {@link ClassWeights#sqrtBalanced()} and logs that it
+     * did; otherwise it uses no weights. To train without weights in every
+     * case, set {@link ClassWeights#none()}.
+     *
+     * <pre>{@code
+     * net.getTrainer().setClassWeights(ClassWeights.of(1f, 5f));
+     * }</pre>
+     *
+     * <p>Class weights work with the cross-entropy loss. With any other loss,
+     * such as the mean squared error for regression, they are not used, and
+     * the trainer logs that.
+     *
+     * @apiNote The weights change only what the network learns. The loss and
+     * accuracy that the trainer reports, and that the stop conditions use, are
+     * computed without them. To see how well small classes are recognized,
+     * look at the recall of each class; see
+     * {@link deepnetts.eval.ClassifierEvaluator}.
+     *
+     * @implNote Each sample is taken to belong to one class: the output with
+     * the largest target, or, with one output, the target rounded to 0 or 1.
+     * If one sample can have several labels, only the first of them decides
+     * its weight, so use {@link ClassWeights#none()}. The rows of zeros that
+     * {@link deepnetts.data.DataSets#createBatchedDataset} adds to fill the
+     * last batch are counted as samples of class 0.
+     *
+     * @param classWeights the class weights
+     * @return this trainer
+     * @throws IllegalArgumentException if {@code classWeights} is
+     *         {@code null}
+     */
+    public BackpropagationTrainer setClassWeights(ClassWeights classWeights) {
+        if (classWeights == null) {
+            throw new IllegalArgumentException("Class weights cannot be null, use ClassWeights.none() to turn them off!");
+        }
+        this.classWeights = classWeights;
+        return this;
+    }
+
+    /**
+     * Computes the class weights for the current training set, and logs them.
+     *
+     * @return the weight of each class, or {@code null} if training uses no
+     *         weights
+     * @throws IllegalArgumentException if the number of weights that the user
+     *         gave is not the number of classes
+     */
+    private float[] prepareClassWeights() {
+        boolean classification = lossFunction instanceof CrossEntropyLoss || lossFunction instanceof BinaryCrossEntropyLoss;
+        if (!classification) {
+            if (classWeights != null) {
+                LOGGER.info("Class weights are only for classification, so they are not used here. You can remove setClassWeights.");
+            }
+            return null;
+        }
+        int[] samplesPerClass = countSamplesPerClass();
+        ClassWeights chosen = chooseClassWeights(samplesPerClass);
+        float[] weights = (chosen == null) ? null : chosen.compute(samplesPerClass);
+        if (weights != null) {
+            logClassWeights(weights, samplesPerClass);
+        }
+        return weights;
+    }
+
+    /**
+     * Returns the class weights that the user set or, if there are none and
+     * the classes are imbalanced, {@link ClassWeights#sqrtBalanced()}.
+     *
+     * @param samplesPerClass the number of samples of each class
+     * @return the class weights, or {@code null} if none are needed
+     */
+    private ClassWeights chooseClassWeights(int[] samplesPerClass) {
+        if (classWeights != null) {
+            return classWeights;
+        }
+        if (!ClassWeights.isImbalanced(samplesPerClass)) {
+            return null;
+        }
+        LOGGER.info("Classes are imbalanced, so class weights are turned on. To turn them off, use setClassWeights(ClassWeights.none()).");
+        return ClassWeights.sqrtBalanced();
+    }
+
+    /**
+     * Counts the samples of each class in the training set. In batch mode,
+     * each column of a target is one sample.
+     *
+     * @return the number of samples of each class: two classes for a network
+     *         with one output, otherwise one class per output
+     */
+    private int[] countSamplesPerClass() {
+        int classCount = (lossFunction instanceof BinaryCrossEntropyLoss) ? 2 : neuralNet.getOutputLayer().getWidth();
+        int[] counts = new int[classCount];
+        for (MLDataItem item : trainingSet) {
+            if (item.getTargetOutput() instanceof Tensor2D batchTarget) {
+                for (int col = 0; col < batchTarget.cols(); col++) {
+                    counts[classOf(batchTarget, col)]++;
+                }
+            } else {
+                counts[classOf((Tensor1D) item.getTargetOutput())]++;
+            }
+        }
+        return counts;
+    }
+
+    /**
+     * Logs the weight and the number of samples of each class, and a warning
+     * for each class without samples. Classes are named by the output labels,
+     * or by their index if there is not one label per class.
+     *
+     * @param weights the weight of each class
+     * @param samplesPerClass the number of samples of each class
+     */
+    private void logClassWeights(float[] weights, int[] samplesPerClass) {
+        String[] labels = neuralNet.getOutputLabels();
+        StringBuilder line = new StringBuilder("Class weights:");
+        for (int c = 0; c < weights.length; c++) {
+            String name = (labels != null && labels.length == weights.length) ? labels[c] : String.valueOf(c);
+            line.append(c == 0 ? " " : ", ").append(name).append(" = ").append(Math.round(weights[c] * 100) / 100f)
+                .append(" (").append(samplesPerClass[c]).append(" samples)");
+            if (samplesPerClass[c] == 0) {
+                LOGGER.warning("Class " + name + " has no samples in the training set.");
+            }
+        }
+        LOGGER.info(line.toString());
+    }
+
+    /**
+     * Multiplies the output errors, in place, by the weight of each sample's
+     * class.
+     *
+     * @param outputError the output errors: of one sample, or of a batch with
+     *        one column per sample
+     * @param target the target of the same sample or batch
+     */
+    private void applyClassWeights(TensorBase outputError, TensorBase target) {
+        if (outputError instanceof Tensor2D batchError) {
+            Tensor2D batchTarget = (Tensor2D) target;
+            for (int col = 0; col < batchError.cols(); col++) {
+                float weight = classWeightValues[classOf(batchTarget, col)];
+                for (int row = 0; row < batchError.rows(); row++) {
+                    batchError.set(batchError.get(row, col) * weight, row, col);
+                }
+            }
+        } else {
+            outputError.multiply(classWeightValues[classOf((Tensor1D) target)]);
+        }
+    }
+
+    /**
+     * Returns the class of a sample: the index of the largest target, the
+     * first one if several are equal, or a single target rounded to a whole
+     * number.
+     *
+     * @param target the target of the sample
+     * @return the index of the class
+     */
+    private static int classOf(Tensor1D target) {
+        float[] values = target.getValues();
+        if (values.length == 1) {
+            return Math.round(values[0]);
+        }
+        int cls = 0;
+        for (int i = 1; i < values.length; i++) {
+            if (values[i] > values[cls]) cls = i;
+        }
+        return cls;
+    }
+
+    /**
+     * Returns the class of one sample of a batch, found as in
+     * {@link #classOf(Tensor1D)}. A target with a single row holds the index
+     * of the class.
+     *
+     * @param batchTarget the targets, one column per sample
+     * @param col the column of the sample, starting at 0
+     * @return the index of the class
+     */
+    private static int classOf(Tensor2D batchTarget, int col) {
+        if (batchTarget.rows() == 1) {
+            return Math.round(batchTarget.get(0, col));
+        }
+        int cls = 0;
+        for (int row = 1; row < batchTarget.rows(); row++) {
+            if (batchTarget.get(row, col) > batchTarget.get(cls, col)) cls = row;
+        }
+        return cls;
     }
 
     /**
