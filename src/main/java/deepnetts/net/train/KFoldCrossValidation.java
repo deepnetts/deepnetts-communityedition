@@ -8,9 +8,17 @@ import javax.visrec.ml.eval.Evaluator;
 import javax.visrec.ml.eval.EvaluationMetrics;
 import deepnetts.net.NeuralNetwork;
 import javax.visrec.ml.data.DataSet;
-import org.apache.commons.lang3.SerializationUtils;
 import deepnetts.eval.RegresionEvaluator;
 import deepnetts.data.MLDataItem;
+import deepnetts.util.DeepNettsException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.ObjectStreamClass;
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -123,6 +131,8 @@ public class KFoldCrossValidation {
      *
      * @throws ClassCastException if the data set is neither a
      *         {@code TabularDataSet} nor an {@code ImageSet}
+     * @throws DeepNettsException if the network can't be copied, for example
+     *         because one of its layers is not serializable
      * @throws NullPointerException if the model, data or evaluator was not
      *         set
      */
@@ -176,7 +186,7 @@ public class KFoldCrossValidation {
             }
 
             // clone the original network each time before training - create a new instace that will be added to trainedNetworks
-            NeuralNetwork<BackpropagationTrainer> currentNeuralNet = SerializationUtils.clone(this.neuralNetwork); // ovde bi morao traineru da prosledjuje kloniranu mrezu
+            NeuralNetwork<BackpropagationTrainer> currentNeuralNet = deepCopy(this.neuralNetwork); // ovde bi morao traineru da prosledjuje kloniranu mrezu
             BackpropagationTrainer trainer = currentNeuralNet.getTrainer();
             if (trainingListener != null) { // add training listener only if it has been externaly set to this KFoldCrossValidation object
                 trainer.addListener(trainingListener);
@@ -221,6 +231,121 @@ public class KFoldCrossValidation {
      */
     public static Builder builder() {
         return new Builder();
+    }
+
+    /**
+     * Returns a deep copy of the given object, made by writing it with Java
+     * serialization and reading it back. Each fold trains its own copy, so
+     * the original network does not change.
+     *
+     * <p>Transient fields, such as training listeners, are not copied.
+     *
+     * @param <T> the type of the object
+     * @param original the object to copy
+     * @return the copy
+     * @throws DeepNettsException if the object, or something it refers to,
+     *         can't be written or read back
+     * @throws NullPointerException if {@code original} is {@code null}
+     * @implNote Classes are looked up in the class loader of the object's own
+     *           class, then in the thread's context class loader. The second
+     *           one finds layer classes of your own that Deep Netts does not
+     *           see, as in some application servers.
+     */
+    private static <T extends Serializable> T deepCopy(T original) {
+        try {
+            byte[] bytes = toBytes(original);
+            return fromBytes(bytes, original.getClass().getClassLoader());
+        } catch (IOException | ClassNotFoundException e) {
+            throw new DeepNettsException("Could not copy the network", e);
+        }
+    }
+
+    /**
+     * Writes an object with Java serialization.
+     *
+     * @param object the object to write
+     * @return the serialized object
+     * @throws IOException if the object, or something it refers to, is not
+     *         serializable
+     */
+    private static byte[] toBytes(Serializable object) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+            out.writeObject(object);
+        }
+        return bytes.toByteArray();
+    }
+
+    /**
+     * Reads an object written by {@link #toBytes(Serializable)}. The cast to
+     * {@code T} is not checked.
+     *
+     * @param <T> the type of the object
+     * @param bytes the serialized object
+     * @param loader the class loader to look for classes in first
+     * @return the object
+     * @throws ClassNotFoundException if a class of the object is not found
+     * @throws IOException if reading fails
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> T fromBytes(byte[] bytes, ClassLoader loader)
+            throws IOException, ClassNotFoundException {
+        try (ObjectInputStream in = new LoaderObjectInputStream(
+                new ByteArrayInputStream(bytes), loader)) {
+            return (T) in.readObject();
+        }
+    }
+
+    /**
+     * An object stream that looks for classes in a given class loader first,
+     * and then in the thread's context class loader. An ordinary
+     * {@link ObjectInputStream} chooses the loader itself, from the code that
+     * is calling it, and can miss both.
+     */
+    private static final class LoaderObjectInputStream extends ObjectInputStream {
+
+        /**
+         * The class loader to look in first.
+         */
+        private final ClassLoader loader;
+
+        /**
+         * Creates a stream that reads from the given stream.
+         *
+         * @param in the stream with the serialized object
+         * @param loader the class loader to look in first
+         * @throws IOException if the start of the stream can't be read
+         */
+        LoaderObjectInputStream(InputStream in, ClassLoader loader) throws IOException {
+            super(in);
+            this.loader = loader;
+        }
+
+        /**
+         * Finds a class in this stream's class loader, then in the thread's
+         * context class loader, and then as an ordinary
+         * {@link ObjectInputStream} does. The last step is also what finds
+         * primitive types, such as {@code int}.
+         *
+         * @param desc the description of the class in the stream
+         * @return the class
+         * @throws ClassNotFoundException if none of them finds the class
+         * @throws IOException if reading fails
+         */
+        @Override
+        protected Class<?> resolveClass(ObjectStreamClass desc)
+                throws IOException, ClassNotFoundException {
+            try {
+                return Class.forName(desc.getName(), false, loader);
+            } catch (ClassNotFoundException e) {
+                try {
+                    return Class.forName(desc.getName(), false,
+                            Thread.currentThread().getContextClassLoader());
+                } catch (ClassNotFoundException e2) {
+                    return super.resolveClass(desc);
+                }
+            }
+        }
     }
 
     /**
