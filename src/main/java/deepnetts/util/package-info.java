@@ -30,6 +30,8 @@
  * {@link DeepNettsRunner}</td></tr>
  * <tr><th scope="row">CSV files</th>
  * <td>{@link CsvFormat}, {@link ColumnType}</td></tr>
+ * <tr><th scope="row">JSON</th>
+ * <td>{@link Json}</td></tr>
  * <tr><th scope="row">Results</th>
  * <td>{@link LabelProbabilities}</td></tr>
  * <tr><th scope="row">Images</th>

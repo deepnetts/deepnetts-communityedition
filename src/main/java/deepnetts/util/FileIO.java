@@ -41,15 +41,16 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
-import java.io.FileReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import org.json.JSONArray;
-import org.json.JSONObject;
+import java.util.Map;
 
 /**
  * Saves and loads networks: as Java serialization (architecture and
@@ -169,86 +170,76 @@ public class FileIO {
      * Returns the architecture of a network as JSON: network type, layers
      * and loss function.
      *
-     * <p>Example for a small classifier:
+     * <p>Example for a small classifier (the text itself is on one line):
      * <pre>{@code
-     * {"networkType":"FEEDFORWARD","lossFunction":"CROSS_ENTROPY",
+     * {"networkType":"FEEDFORWARD",
      *  "layers":[{"layerType":"INPUT","width":4},
      *            {"layerType":"FULLY_CONNECTED","width":5,"activation":"TANH"},
-     *            {"layerType":"OUTPUT","width":3,"activation":"SOFTMAX"}]}
+     *            {"layerType":"OUTPUT","width":3,"activation":"SOFTMAX"}],
+     *  "lossFunction":"CROSS_ENTROPY"}
      * }</pre>
      *
      * @param nnet a feed-forward or convolutional network
      * @return the JSON text
+     * @throws NullPointerException if the network has no loss function
      * @apiNote Weights and biases are not included: a network created from
      *          the JSON starts from new random weights.
+     * @implNote Only input, convolutional, max pooling, fully connected and
+     *           output layers are written. Any other layer, such as one you
+     *           wrote yourself, is left out without a warning. Flatten layers
+     *           are left out too, but the builder adds them again.
      */
     public static String  toJson(NeuralNetwork<?> nnet) {
-        JSONObject json = new JSONObject();
-        JSONArray layers = new JSONArray();
+        Map<String, Object> json = new LinkedHashMap<>();
+        List<Object> layers = new ArrayList<>();
 
         InputLayer inputLayer= nnet.getInputLayer();
 
-        JSONObject inputLayerJson = new JSONObject();
-        inputLayerJson.put("layerType", LayerType.INPUT.toString());
+        Map<String, Object> inputLayerJson = new LinkedHashMap<>();
+        inputLayerJson.put("layerType", LayerType.INPUT);
         inputLayerJson.put("width", inputLayer.getWidth());
 
         if (nnet instanceof ConvolutionalNetwork) { // only conv network has this
             inputLayerJson.put("height", inputLayer.getHeight());
             inputLayerJson.put("channels", inputLayer.getDepth());
          }
-        layers.put(inputLayerJson);
+        layers.add(inputLayerJson);
 
         for(AbstractLayer layer : nnet.getLayers()){
             if (layer instanceof ConvolutionalLayer) {
                 ConvolutionalLayer convLayer = (ConvolutionalLayer)layer;
-                JSONObject convLayerJson = new JSONObject();
+                Map<String, Object> convLayerJson = new LinkedHashMap<>();
                 convLayerJson.put("layerType", LayerType.CONVOLUTIONAL);
                 convLayerJson.put("filterWidth", convLayer.getFilterWidth());
                 convLayerJson.put("filterHeight", convLayer.getFilterHeight());
                 convLayerJson.put("channels", convLayer.getDepth()); // channels
                 convLayerJson.put("stride", convLayer.getStride());
                 convLayerJson.put("activation", convLayer.getActivationType());
-                JSONArray filters = new JSONArray();
-//                for(Tensor filter: convLayer.getFilters()) {
-//                    filters.put(filter);
-//                }
-                //convLayerJson.put("biases", convLayer.getBiases());
-
-                //convLayerJson.put("filters",filters);
-
-                layers.put(convLayerJson);
+                layers.add(convLayerJson);
             } else if (layer instanceof MaxPoolingLayer) {
                 MaxPoolingLayer maxPooling= (MaxPoolingLayer)layer;
-                JSONObject poolLayerJson = new JSONObject();
+                Map<String, Object> poolLayerJson = new LinkedHashMap<>();
                 poolLayerJson.put("layerType", LayerType.MAXPOOLING);
                 poolLayerJson.put("filterWidth", maxPooling.getFilterWidth());
                 poolLayerJson.put("filterHeight", maxPooling.getFilterHeight());
                 poolLayerJson.put("stride", maxPooling.getStride());
-                layers.put(poolLayerJson);
+                layers.add(poolLayerJson);
             } else if (layer instanceof FullyConnectedLayer) {
-                JSONObject fullyConnLayerJson = new JSONObject();
+                Map<String, Object> fullyConnLayerJson = new LinkedHashMap<>();
                 fullyConnLayerJson.put("layerType", LayerType.FULLY_CONNECTED);
                 fullyConnLayerJson.put("width", layer.getWidth());
                 fullyConnLayerJson.put("activation", layer.getActivationType());
                 //fullyConnLayerJson.put("weights", layer.getWeights());
                 //fullyConnLayerJson.put("biases", layer.getBiases());
-                layers.put(fullyConnLayerJson);
-            } else if (layer instanceof SoftmaxOutputLayer) {
-                JSONObject outputLayerJson = new JSONObject();
-                outputLayerJson.put("layerType", LayerType.OUTPUT);
-                outputLayerJson.put("width", layer.getWidth());
-                outputLayerJson.put("activation", layer.getActivationType());
-                //outputLayerJson.put("weights", layer.getWeights());
-                //outputLayerJson.put("biases", layer.getBiases());
-                layers.put(outputLayerJson);
+                layers.add(fullyConnLayerJson);
             } else if (layer instanceof OutputLayer) {
-                JSONObject outputLayerJson = new JSONObject();
+                Map<String, Object> outputLayerJson = new LinkedHashMap<>();
                 outputLayerJson.put("layerType", LayerType.OUTPUT);
                 outputLayerJson.put("width", layer.getWidth());
                 outputLayerJson.put("activation", layer.getActivationType());
                 //outputLayerJson.put("weights", layer.getWeights());
                 //outputLayerJson.put("biases", layer.getBiases());
-                layers.put(outputLayerJson);
+                layers.add(outputLayerJson);
             }
         }
 
@@ -256,131 +247,152 @@ public class FileIO {
         json.put("layers", layers);
         json.put("lossFunction", LossType.of(nnet.getLossFunction().getClass()));
 
-        return json.toString();
+        return Json.write(json);
     }
 
      /**
       * Builds a new, untrained network from JSON made by {@link #toJson}.
       *
+      * <pre>{@code
+      * String json = FileIO.toJson(network);
+      * NeuralNetwork copy = FileIO.createFromJson(json); // new random weights
+      * }</pre>
+      *
       * @param jsonStr the JSON text
-      * @return the network
-      * @throws RuntimeException if the network type is unknown
+      * @return a {@link FeedForwardNetwork} or a {@link ConvolutionalNetwork}
+      * @throws IllegalArgumentException if the text is not valid JSON, or an
+      *         entry is missing or has the wrong type or an unknown name
+      * @throws NullPointerException if {@code jsonStr} is {@code null}, or as
+      *         described in {@link #createConvolutionalNetworkFromJson}
+      * @throws RuntimeException if the network type is neither
+      *         {@code FEEDFORWARD} nor {@code CONVOLUTIONAL}
       */
      public static NeuralNetwork createFromJson(String jsonStr) {
-        JSONObject obj = new JSONObject(jsonStr);
-        return createFromJson(obj);
+        return createFromJsonObject(asObject(Json.parse(jsonStr)));
      }
 
      /**
-      * Builds a new, untrained network from a JSON file.
+      * Builds a new, untrained network from a JSON file, such as one written
+      * by {@link #writeToFileAsJson}. The file is read as UTF-8.
       *
       * @param file the file
-      * @return the network
+      * @return a {@link FeedForwardNetwork} or a {@link ConvolutionalNetwork}
       * @throws FileNotFoundException if the file does not exist
+      * @throws IllegalArgumentException if the file is not valid JSON, or an
+      *         entry is missing or has the wrong type or an unknown name
       * @throws IOException if the file can't be read
-      * @implNote The file is not closed.
+      * @throws RuntimeException if the network type is neither
+      *         {@code FEEDFORWARD} nor {@code CONVOLUTIONAL}
+      * @see #createFromJson(String)
       */
      public static NeuralNetwork createFromJson(File file) throws FileNotFoundException, IOException {
-         BufferedReader br = new BufferedReader(new FileReader(file));
          StringBuilder sb = new StringBuilder();
-         String line;
-         while((line = br.readLine()) != null) {
-             sb.append(line).append(System.lineSeparator());
+         try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                 new FileInputStream(file), StandardCharsets.UTF_8))) {
+             String line;
+             while((line = br.readLine()) != null) {
+                 sb.append(line).append(System.lineSeparator());
+             }
          }
          return createFromJson(sb.toString());
      }
 
     /**
-     * Builds a new, untrained network from parsed JSON.
+     * Builds the network that the {@code "networkType"} entry names.
      *
-     * @param jsonObj the JSON
+     * @param jsonObj the parsed JSON
      * @return the network
+     * @throws IllegalArgumentException if an entry is missing or has the
+     *         wrong type or an unknown name
      * @throws RuntimeException if the network type is unknown
      */
-    public static NeuralNetwork createFromJson(JSONObject jsonObj) {
-       String networkType = jsonObj.getString("networkType");
+    private static NeuralNetwork createFromJsonObject(Map<String, Object> jsonObj) {
+       String networkType = getString(jsonObj, "networkType");
 
        if (networkType.equals(NetworkType.FEEDFORWARD.toString())) {
-           return createFeedForwardNetworkFromJson(jsonObj);
+           return createFeedForwardNetworkFromJsonObject(jsonObj);
        } else if (networkType.equals(NetworkType.CONVOLUTIONAL.toString())) {
-           return createConvolutionalNetworkFromJson(jsonObj);
+           return createConvolutionalNetworkFromJsonObject(jsonObj);
        }
 
        throw new RuntimeException("Unknown network type: "+networkType);
     }
 
     /**
-     * Builds a new, untrained convolutional network from parsed JSON.
+     * Builds a new, untrained convolutional network from JSON made by
+     * {@link #toJson}. The {@code "networkType"} entry is not checked.
      *
-     * @param jsonObj the JSON
+     * @param jsonStr the JSON text
+     * @return the network
+     * @throws DeepNettsException if the loss is {@code CROSS_ENTROPY}, there
+     *         is one output, and its activation is not {@code SIGMOID}
+     * @throws IllegalArgumentException if the text is not valid JSON, or an
+     *         entry is missing or has the wrong type or an unknown name
+     * @throws NullPointerException if {@code jsonStr} is {@code null}, or the
+     *         activation of the output layer is neither {@code SIGMOID} nor
+     *         {@code SOFTMAX}
+     * @implNote A convolutional network for regression, with a
+     *           {@code LINEAR} output layer, can be written with
+     *           {@code toJson} but not read back: the output layer is not
+     *           added, and setting the loss function then throws the
+     *           {@code NullPointerException}.
+     */
+    public static ConvolutionalNetwork createConvolutionalNetworkFromJson(String jsonStr) {
+        return createConvolutionalNetworkFromJsonObject(asObject(Json.parse(jsonStr)));
+    }
+
+    /**
+     * Builds a convolutional network from the {@code "layers"} and
+     * {@code "lossFunction"} entries of parsed JSON.
+     *
+     * @param jsonObj the parsed JSON
      * @return the network
      */
-    public static ConvolutionalNetwork createConvolutionalNetworkFromJson(JSONObject jsonObj) {
-        JSONArray jsonLayers = jsonObj.getJSONArray("layers");
-
+    private static ConvolutionalNetwork createConvolutionalNetworkFromJsonObject(Map<String, Object> jsonObj) {
         // switch network type here and use corresponding builder
         ConvolutionalNetwork.Builder builder = new ConvolutionalNetwork.Builder();
-
-        List<String> allWeights = new ArrayList<>();
-        List<double[]> allBiases = new ArrayList<>(); // still not implemented
 
         int width, height, channels, filterWidth, filterHeight, stride;
         String activation;
 
-        for(Object jsonLayerObject : jsonLayers) {
-            JSONObject layerObj = (JSONObject)jsonLayerObject;
+        for(Object jsonLayerObject : getArray(jsonObj, "layers")) {
+            Map<String, Object> layerObj = asObject(jsonLayerObject);
 
-            switch(LayerType.valueOf( layerObj.getString("layerType").toUpperCase() ) ) {
+            switch(LayerType.valueOf( getString(layerObj, "layerType").toUpperCase() ) ) {
                 case INPUT :
-                        width = layerObj.getInt("width");
-                        height = layerObj.getInt("height");
-                        channels = layerObj.getInt("channels");
+                        width = getInt(layerObj, "width");
+                        height = getInt(layerObj, "height");
+                        channels = getInt(layerObj, "channels");
                         builder.addInputLayer(width, height, channels);
                 break;
                 case CONVOLUTIONAL :
-                        filterWidth = layerObj.getInt("filterWidth");
-                        filterHeight = layerObj.getInt("filterHeight");
-                        stride = layerObj.getInt("stride");
-                        channels = layerObj.getInt("channels");
-                        activation = layerObj.getString("activation").toUpperCase();
+                        filterWidth = getInt(layerObj, "filterWidth");
+                        filterHeight = getInt(layerObj, "filterHeight");
+                        stride = getInt(layerObj, "stride");
+                        channels = getInt(layerObj, "channels");
+                        activation = getString(layerObj, "activation").toUpperCase();
 
-//                        if (layerObj.has("filters")) {
-//                            JSONArray filters = layerObj.getJSONArray("filters");
-//                            StringBuilder sb = new StringBuilder();
-//                            for (Object filter : filters) {
-//                                sb.append(filter).append(";");
-//                            }
-//                            allWeights.add(sb.toString());
-//                        }
 
                         // todo: add biases from json too
 
                         builder.addConvolutionalLayer(channels, filterWidth, filterHeight, stride, ActivationType.valueOf(activation));
                 break;
                 case MAXPOOLING :
-                        filterWidth = layerObj.getInt("filterWidth");
-                        filterHeight = layerObj.getInt("filterHeight");
-                        stride = layerObj.getInt("stride");
+                        filterWidth = getInt(layerObj, "filterWidth");
+                        filterHeight = getInt(layerObj, "filterHeight");
+                        stride = getInt(layerObj, "stride");
                         builder.addMaxPoolingLayer(filterWidth, filterHeight, stride);
                 break;
                 case FULLY_CONNECTED :
-                        width = layerObj.getInt("width");
-                        activation = layerObj.getString("activation").toUpperCase();
-                         if (layerObj.has("weights")) {
-                            String weights = layerObj.getString("weights");
-                            allWeights.add(weights);
-                         }
+                        width = getInt(layerObj, "width");
+                        activation = getString(layerObj, "activation").toUpperCase();
                         builder.addFullyConnectedLayer(width, ActivationType.valueOf(activation));
                 break;
                 case OUTPUT :
-                        width = layerObj.getInt("width");
-                        activation = layerObj.getString("activation").toUpperCase();
-                        if (layerObj.has("weights")) {
-                            String weights = layerObj.getString("weights");
-                            allWeights.add(weights);
-                        }
+                        width = getInt(layerObj, "width");
+                        activation = getString(layerObj, "activation").toUpperCase();
 
-                        // ova logika je resena u lossFunction(LossType lossType) a i trebalo bi da ga u potpunosti resava kod ispod sa  String lossFunction = jsonObj.getString("lossFunction");
+                        // ova logika je resena u lossFunction(LossType lossType) a i trebalo bi da ga u potpunosti resava kod ispod sa  String lossFunction = getString(jsonObj, "lossFunction");
                         if (activation.equals(ActivationType.SIGMOID.toString())) {
                             builder.addOutputLayer(width, OutputLayer.class); // ovde mora d abude sigmoid
                             //builder.lossFunction(BinaryCrossEntropyLoss.class);
@@ -395,70 +407,134 @@ public class FileIO {
         }
 
         // set loss function
-        String lossFunction = jsonObj.getString("lossFunction");
+        String lossFunction = getString(jsonObj, "lossFunction");
         builder.lossFunction(LossType.valueOf(lossFunction));
 
-        ConvolutionalNetwork neuralNet = builder.build();
-
-       // neuralNet.setWeights(allWeights); // if weights are loaded override random init
-
-        return neuralNet;
+        return builder.build();
     }
 
     /**
-     * Builds a new, untrained feed-forward network from parsed JSON.
+     * Builds a new, untrained feed-forward network from JSON made by
+     * {@link #toJson}. The {@code "networkType"} entry is not checked, and
+     * convolutional and max pooling layers are skipped.
      *
-     * @param jsonObj the JSON
+     * @param jsonStr the JSON text
+     * @return the network
+     * @throws IllegalArgumentException if the text is not valid JSON, or an
+     *         entry is missing or has the wrong type or an unknown name
+     * @throws NullPointerException if {@code jsonStr} is {@code null}, or
+     *         there is no output layer
+     */
+    public static FeedForwardNetwork createFeedForwardNetworkFromJson(String jsonStr) {
+        return createFeedForwardNetworkFromJsonObject(asObject(Json.parse(jsonStr)));
+    }
+
+    /**
+     * Builds a feed-forward network from the {@code "layers"} and
+     * {@code "lossFunction"} entries of parsed JSON.
+     *
+     * @param jsonObj the parsed JSON
      * @return the network
      */
-    public static FeedForwardNetwork createFeedForwardNetworkFromJson(JSONObject jsonObj) {
-        JSONArray jsonLayers = jsonObj.getJSONArray("layers");
-
+    private static FeedForwardNetwork createFeedForwardNetworkFromJsonObject(Map<String, Object> jsonObj) {
         FeedForwardNetwork.Builder builder = new FeedForwardNetwork.Builder();
-
-        List<String> allWeights = new ArrayList<>();
-        List<double[]> allBiases = new ArrayList<>(); // still not implemented
 
         int width;
         String activation;
 
-        for(Object jsonLayerObject : jsonLayers) {
-            JSONObject layerObj = (JSONObject)jsonLayerObject;
+        for(Object jsonLayerObject : getArray(jsonObj, "layers")) {
+            Map<String, Object> layerObj = asObject(jsonLayerObject);
 
-            switch(LayerType.valueOf( layerObj.getString("layerType").toUpperCase() ) ) {
+            switch(LayerType.valueOf( getString(layerObj, "layerType").toUpperCase() ) ) {
                 case INPUT :
-                        width = layerObj.getInt("width");
+                        width = getInt(layerObj, "width");
                         builder.addInputLayer(width);
                 break;
                 case FULLY_CONNECTED :
-                        width = layerObj.getInt("width");
-                        activation = layerObj.getString("activation").toUpperCase();
-                         if (layerObj.has("weights")) {
-                            String weights = layerObj.getString("weights");
-                            allWeights.add(weights);
-                         }
+                        width = getInt(layerObj, "width");
+                        activation = getString(layerObj, "activation").toUpperCase();
                         builder.addFullyConnectedLayer(width, ActivationType.valueOf(activation));
                 break;
                 case OUTPUT :
-                        width = layerObj.getInt("width");
-                        activation = layerObj.getString("activation").toUpperCase();
+                        width = getInt(layerObj, "width");
+                        activation = getString(layerObj, "activation").toUpperCase();
                         builder.addOutputLayer(width, ActivationType.valueOf(activation));
-                        if (layerObj.has("weights")) {
-                            String weights = layerObj.getString("weights");
-                            allWeights.add(weights);
-                        }
                 break;
             }
         }
 
         // set loss function
-        String lossFunction = jsonObj.getString("lossFunction");
+        String lossFunction = getString(jsonObj, "lossFunction");
         builder.lossFunction(LossType.valueOf(lossFunction));
 
-        FeedForwardNetwork neuralNet = builder.build();
+        return builder.build();
+    }
 
-       // neuralNet.setWeights(allWeights); // if weights are loaded override random init
+    /**
+     * Returns a parsed value as a JSON object.
+     *
+     * @param value a value returned by {@link Json#parse(String)}
+     * @return the same map (not a copy)
+     * @throws IllegalArgumentException if the value is not a JSON object
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asObject(Object value) {
+        if (value instanceof Map) {
+            return (Map<String, Object>) value;
+        }
+        throw new IllegalArgumentException("Expected a JSON object, found: " + value);
+    }
 
-        return neuralNet;
+    /**
+     * Returns an entry that must be a JSON array.
+     *
+     * @param obj the JSON object
+     * @param key the key of the entry
+     * @return the list in the entry (not a copy)
+     * @throws IllegalArgumentException if the entry is missing or is not an
+     *         array
+     */
+    @SuppressWarnings("unchecked")
+    private static List<Object> getArray(Map<String, Object> obj, String key) {
+        Object value = obj.get(key);
+        if (value instanceof List) {
+            return (List<Object>) value;
+        }
+        throw new IllegalArgumentException("\"" + key + "\" is missing or is not a JSON array");
+    }
+
+    /**
+     * Returns an entry that must be a string.
+     *
+     * @param obj the JSON object
+     * @param key the key of the entry
+     * @return the string
+     * @throws IllegalArgumentException if the entry is missing or is not a
+     *         string
+     */
+    private static String getString(Map<String, Object> obj, String key) {
+        Object value = obj.get(key);
+        if (value instanceof String) {
+            return (String) value;
+        }
+        throw new IllegalArgumentException("\"" + key + "\" is missing or is not a string");
+    }
+
+    /**
+     * Returns an entry that must be a whole number. A number written with a
+     * fraction, such as {@code 4.0}, is not accepted.
+     *
+     * @param obj the JSON object
+     * @param key the key of the entry
+     * @return the number
+     * @throws IllegalArgumentException if the entry is missing, is not a
+     *         whole number, or does not fit in an {@code int}
+     */
+    private static int getInt(Map<String, Object> obj, String key) {
+        Object value = obj.get(key);
+        if (value instanceof Integer) {
+            return (Integer) value;
+        }
+        throw new IllegalArgumentException("\"" + key + "\" is missing or is not a whole number");
     }
 }

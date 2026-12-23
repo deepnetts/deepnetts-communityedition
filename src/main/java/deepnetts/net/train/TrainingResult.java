@@ -2,11 +2,13 @@ package deepnetts.net.train;
 
 import deepnetts.eval.ClassificationMetrics;
 import deepnetts.eval.RegressionMetrics;
+import deepnetts.util.Json;
 import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Properties;
 import javax.visrec.ml.eval.EvaluationMetrics;
 import static javax.visrec.ml.eval.EvaluationMetrics.ACCURACY;
-import org.json.JSONObject;
 
 /**
  * The outcome of one training run: the settings used, the number of
@@ -100,19 +102,26 @@ public class TrainingResult {
     
     /**
      * Returns this result as a JSON object: the epochs, the loss, every
-     * setting, and the main metrics. For classification these are
-     * {@code accuracy}, {@code precision}, {@code recall} and
+     * setting, and the main metrics, in this order. For classification the
+     * metrics are {@code accuracy}, {@code precision}, {@code recall} and
      * {@code fscore}; for regression {@code r2}, {@code mse}, {@code rmse}
      * and {@code mae}.
      *
      * <pre>{@code
-     * {"epochs":20,"loss":0.178,"fold":0,"accuracy":1,"precision":1,...}
+     * {"epochs":20,"loss":0.178,"fold":0,"accuracy":1.0,"precision":1.0,...}
      * }</pre>
      *
-     * @return the JSON text
+     * <p>A loss or metric that is {@code NaN} or infinite is written as
+     * {@code null}, because JSON has no way to write it.
+     *
+     * @return the JSON text, on one line
+     * @throws ClassCastException if a setting has a key that is not a string
+     * @implNote A setting named like another entry, such as {@code "loss"},
+     *           shares its key, and the value added later is the one written.
+     * @see Json#write(Object)
      */
     public String asJson() {
-        JSONObject jsonObj = new JSONObject();
+        Map<String, Object> jsonObj = new LinkedHashMap<>();
         
         jsonObj.put("epochs", epochs);
         jsonObj.put("loss", loss);
@@ -137,7 +146,7 @@ public class TrainingResult {
             jsonObj.put("mae", evalMetrics.get(EvaluationMetrics.MEAN_ABSOLUTE_ERROR));
         }
                 
-        return jsonObj.toString();
+        return Json.write(jsonObj);
     }
     
     
