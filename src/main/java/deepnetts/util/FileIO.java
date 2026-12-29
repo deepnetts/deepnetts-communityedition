@@ -65,7 +65,9 @@ import java.util.Map;
  * @implNote A loaded feed-forward network throws
  *           {@code NullPointerException} from {@code predict(float...)};
  *           use {@code predict(Tensor)}. Saving fails after
- *           multithreaded batch training.
+ *           multithreaded batch training. A large convolutional network in
+ *           batch mode can be loaded only after
+ *           {@link deepnetts.core.DeepNetts#setMaxThreads(int) setMaxThreads(1)}.
  * @since 4.0.0
  */
 public class FileIO {

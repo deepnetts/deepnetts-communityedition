@@ -3,6 +3,8 @@ package deepnetts.net;
 import deepnetts.core.DeepNetts;
 import deepnetts.eval.Evaluators;
 import deepnetts.net.layers.AbstractLayer;
+import deepnetts.net.layers.ConvolutionalLayer;
+import deepnetts.net.layers.FullyConnectedLayer;
 import deepnetts.net.layers.InputLayer;
 import deepnetts.net.layers.OutputLayer;
 import deepnetts.net.loss.BinaryCrossEntropyLoss;
@@ -149,7 +151,8 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
 
     /**
      * The thread pool that the layers share, or {@code null} with one thread.
-     * It is created with the network and when a saved network is loaded.
+     * It is created when the network is built and when a saved network is
+     * loaded.
      */
     protected transient DeepNettsThreadPool threadPool;
 
@@ -163,8 +166,10 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
     private transient Arena arena; // native memory for cuda
     
     /**
-     * Creates a network with no layers. With more than one thread, it also
-     * creates the thread pool.
+     * Creates a network with no layers. If
+     * {@link DeepNetts#setMaxThreads(int)} was called with more than 1 thread,
+     * it also creates the thread pool. Otherwise, whether the network needs one
+     * is decided when its layers are known.
      */
     protected NeuralNetwork() {
         layers = new ArrayList();
@@ -571,7 +576,8 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
 
     /**
      * Loads a saved network and creates the parts that are not saved: the
-     * thread pool and each layer's working data.
+     * thread pool and each layer's working data. The number of threads is
+     * chosen again, for the computer that loads the network.
      *
      * @param ois the stream to read from
      * @throws ClassNotFoundException if a saved class cannot be found
@@ -598,6 +604,68 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
             }
 
             layer.initTransientFields(); // ovo sam radio zbog threadova,ali ne i smeo jer zeznamen deserijalizovane tezine. posebna metoda za runtime         
+        });
+        setThreadsBySize(true);
+    }
+
+    /**
+     * Gives this network a thread pool if its largest layer is large enough,
+     * and prepares the layers for it. Does nothing if the user has set the
+     * number of threads. The builders call this method after they create the
+     * layers, and loading calls it at the end.
+     *
+     * <p>The size of a layer is the number of multiplications it needs for one
+     * sample: the number of weights in a fully connected layer, and the number
+     * of weights times the width and height of the output in a convolutional
+     * layer. Other layers, including the output layer, are not counted. For the
+     * limit, see {@link DeepNetts#getThreadsFor(long)}.
+     *
+     * <p>{@link CBOWNetwork} and {@link SkipGramNetwork} get several threads
+     * whatever their size.
+     *
+     * @param loaded whether this network was loaded from a file
+     * @throws ClassCastException if this is a convolutional network in batch
+     *         mode with a large layer, because batch mode needs 1 thread
+     * @implNote Two other kinds of networks also get several threads whatever
+     *           their size, because they can fail with 1: a network with only an input
+     *           layer and a softmax output layer, and a loaded convolutional
+     *           network that is not in batch mode. A small one therefore uses 1
+     *           thread when it is built and several after it is loaded.
+     */
+    void setThreadsBySize(boolean loaded) {
+        DeepNetts deepNetts = DeepNetts.getInstance();
+        if (deepNetts.isMaxThreadsSet()) {
+            return;
+        }
+
+        long largestLayer = 0;
+        boolean convolutional = false;
+        for (AbstractLayer layer : layers) {
+            if (layer instanceof FullyConnectedLayer) {
+                largestLayer = Math.max(largestLayer, layer.getWeights().numElements());
+            } else if (layer instanceof ConvolutionalLayer) {
+                largestLayer = Math.max(largestLayer, (long) layer.getWeights().numElements() * layer.getWidth() * layer.getHeight());
+                convolutional = !layer.isBatchMode(); // in batch mode it is built with 1 thread, and can be loaded only with 1
+            }
+        }
+
+        // these two can fail with 1 thread, so they get several whatever their size: softmax right after
+        // the input layer, and a convolutional network that was saved while it used several threads
+        boolean onlySoftmax = layers.size() == 2 && outputLayer instanceof SoftmaxOutputLayer;
+        boolean embeddings = this instanceof CBOWNetwork || this instanceof SkipGramNetwork; // always several, as before
+        int threads = onlySoftmax || embeddings || (loaded && convolutional)
+                ? DeepNettsThreadPool.getMaxThreadsNum()
+                : deepNetts.getThreadsFor(largestLayer);
+        if (threads == 1) {
+            return;
+        }
+
+        threadPool = new DeepNettsThreadPool(threads);
+        deepNetts.runWithMaxThreads(threads, () -> {
+            for (AbstractLayer layer : layers) {
+                layer.setThreadPool(threadPool);
+                layer.initTransientFields();
+            }
         });
     }
 

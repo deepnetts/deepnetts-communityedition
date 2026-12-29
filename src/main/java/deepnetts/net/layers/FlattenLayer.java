@@ -27,9 +27,10 @@ import java.util.concurrent.Callable;
  * <p>In the backward pass, this layer computes its deltas from the weights
  * and deltas of the next layer, in the same order.
  *
- * @implNote If {@link deepnetts.core.DeepNetts#getMaxThreads()} is greater
- * than 1, batch mode is not supported: {@link #init()} fails with a
- * {@code ClassCastException}.
+ * @implNote Batch mode is not supported in a network that uses more than one
+ * thread: creating or loading the network fails with a
+ * {@code ClassCastException}. Call
+ * {@link deepnetts.core.DeepNetts#setMaxThreads(int) setMaxThreads(1)} first.
  *
  * @since 4.0.0
  */

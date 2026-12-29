@@ -650,9 +650,13 @@ public final class Tensor2D extends TensorBase {
      *
      * <p>Call {@link #createRowsCache()} on this matrix and
      * {@link #createColsCache()} on {@code matrixB} first, and again after
-     * their values change: the product is computed from the caches. If
-     * {@link deepnetts.core.DeepNetts#getMaxThreads()} is greater than 1, a
-     * {@linkplain #setThreadPool thread pool} is also required.
+     * their values change: the product is computed from the caches.
+     *
+     * <p>If this matrix has a {@linkplain #setThreadPool thread pool}, the
+     * product is computed with several threads, as in
+     * {@link #matMulMT(Tensor2D, Tensor2D)}. If
+     * {@link deepnetts.core.DeepNetts#getMaxThreads()} is greater than 1, the
+     * thread pool is required.
      *
      * <p>{@code result} must have {@link #rows()} rows and
      * {@code matrixB.cols()} columns; otherwise the result is unspecified.
@@ -676,7 +680,7 @@ public final class Tensor2D extends TensorBase {
             return result;
         }
         
-        if (DeepNetts.getInstance().getMaxThreads()>1) {
+        if (DeepNetts.getInstance().getMaxThreads()>1 || threadPool != null) {
             matMulMT(matrixB, result);
             return result;
         }        
@@ -848,9 +852,10 @@ public final class Tensor2D extends TensorBase {
     
 
     /**
-     * Sets the thread pool used by {@link #matMulMT(Tensor2D, Tensor2D)}.
+     * Sets the thread pool used by {@link #matMulMT(Tensor2D, Tensor2D)}. After
+     * this call, {@link #matMul(Tensor2D, Tensor2D)} uses it too.
      *
-     * @param threadPool the thread pool to use
+     * @param threadPool the thread pool to use, or {@code null} for none
      */
     public void setThreadPool(DeepNettsThreadPool threadPool) {
         this.threadPool = threadPool;

@@ -48,10 +48,12 @@
  *   <li><b>Results are shared, not copied.</b> {@code predict} returns the
  *       output layer's own tensor (or its array), and the next prediction
  *       overwrites it. Copy a result you want to keep.
- *   <li><b>With more than one thread, the JVM does not exit by itself.</b>
- *       Each network starts a thread pool that is never shut down; end the
- *       program with {@code System.exit}. See
- *       {@link deepnetts.core.DeepNetts#setMaxThreads(int)}.
+ *   <li><b>A network chooses its number of threads when it is created or
+ *       loaded.</b> A small network uses 1 thread and a large one several. To
+ *       choose the number yourself, call
+ *       {@link deepnetts.core.DeepNetts#setMaxThreads(int)} first. A
+ *       convolutional network in batch mode works only with 1, so set it if
+ *       the network is large.
  * </ul>
  *
  * @see <a href="https://www.deepnetts.com/cookbook/developer-guide/creating-model/">Developer guide: creating a model</a>

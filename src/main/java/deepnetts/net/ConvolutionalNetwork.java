@@ -585,6 +585,7 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
                 layer.init();
 
             }
+            neuralNet.setThreadsBySize(false);
             // neuralNet.getLayers().forEach( layer -> layer.init() );
 
             // if loss is not set use default loss function
