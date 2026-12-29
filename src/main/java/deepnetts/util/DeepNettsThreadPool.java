@@ -10,13 +10,14 @@ import java.util.concurrent.Future;
 /**
  * A fixed-size thread pool that a network shares with its layers.
  *
- * <p>A network creates one when
- * {@link deepnetts.core.DeepNetts#getMaxThreads()} is greater than 1 at
- * the time the network is built.
+ * <p>A network creates one when it uses more than one thread: when
+ * {@link deepnetts.core.DeepNetts#setMaxThreads(int)} was called with more than
+ * 1, or, without that call, when the network has a large layer.
  *
  * @implNote Exceptions thrown by tasks run with {@link #run(Collection)}
- *           are lost. The threads are not daemon threads, so
- *           the JVM does not exit until {@link #shutdown()} is called.
+ *           are lost. The threads are daemon threads, so they do not
+ *           keep the JVM running: when the program ends, tasks that are
+ *           still running are cut off.
  * @since 4.0.0
  */
 public class DeepNettsThreadPool {
@@ -27,12 +28,12 @@ public class DeepNettsThreadPool {
     
     /**
      * Creates a pool with {@link deepnetts.core.DeepNetts#getMaxThreads()}
-     * threads.
+     * threads, which is 1 if the number was not set.
      */
     public DeepNettsThreadPool() {
         maxThreadNum = DeepNetts.getInstance().getMaxThreads();//getMaxThreadsNum();
         threadNum = maxThreadNum;
-        es = Executors.newFixedThreadPool(threadNum);
+        es = Executors.newFixedThreadPool(threadNum, DeepNettsThreadPool::daemonThread);
     }
     
     /**
@@ -43,7 +44,7 @@ public class DeepNettsThreadPool {
      */
     public DeepNettsThreadPool(int threadNum) {
         this.threadNum = threadNum;
-        es = Executors.newFixedThreadPool(threadNum);
+        es = Executors.newFixedThreadPool(threadNum, DeepNettsThreadPool::daemonThread);
     }    
     
     
@@ -115,7 +116,7 @@ public class DeepNettsThreadPool {
      */
     public void setThreadNum(int threadNum) {
         this.threadNum = threadNum;
-        es = Executors.newFixedThreadPool(threadNum); // ne bih smeo ovde da menjam jer sam ih sve inicijalizovao
+        es = Executors.newFixedThreadPool(threadNum, DeepNettsThreadPool::daemonThread); // ne bih smeo ovde da menjam jer sam ih sve inicijalizovao
     }
     
     /**
@@ -138,6 +139,18 @@ public class DeepNettsThreadPool {
         return threads;
     }       
     
+    /**
+     * Creates a daemon thread, which does not keep the JVM running.
+     *
+     * @param task the task that the thread runs
+     * @return the new thread, not started
+     */
+    private static Thread daemonThread(Runnable task) {
+        Thread thread = new Thread(task);
+        thread.setDaemon(true);
+        return thread;
+    }
+
     // make this non static since we allready know num of threads
     /**
      * Splits {@code width} items as evenly as possible across threads; the

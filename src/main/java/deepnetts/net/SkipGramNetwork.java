@@ -233,6 +233,7 @@ public class SkipGramNetwork extends NeuralNetwork<BackpropagationTrainer>{
                 }
                 layer.init();
             }
+            this.network.setThreadsBySize(false);
 
             return this.network;
         }

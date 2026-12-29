@@ -422,6 +422,7 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
                                 
                 layer.init();
             }
+            network.setThreadsBySize(false);
 
             // throw excption if loss is null - ili generalno nesto nije setovano kako treba
             return network;
