@@ -9,7 +9,7 @@ import deepnetts.net.layers.AbstractLayer;
 import javax.visrec.ml.eval.EvaluationMetrics;
 import deepnetts.net.ConvolutionalNetwork;
 import deepnetts.net.FeedForwardNetwork;
-import deepnetts.net.layers.FullyConnectedLayer;
+import deepnetts.net.layers.DropoutLayer;
 import deepnetts.net.loss.BinaryCrossEntropyLoss;
 import deepnetts.net.loss.CrossEntropyLoss;
 import deepnetts.net.loss.LossFunction;
@@ -117,12 +117,15 @@ public class BackpropagationTrainer implements Trainer, Serializable {
      */
     private float learningRate = 0.01f;
     
+    private static final float NOT_SET = -1;
+
     /**
-     * The dropout rate given to fully connected layers, or 0 for none.
+     * The dropout rate, 0 for none, or {@link #NOT_SET} to leave the dropout
+     * layers of the network as they are.
      *
      * @serial
      */
-    private float dropout;
+    private float dropout = NOT_SET;
 
     /**
      * The optimizer that every layer uses.
@@ -463,6 +466,9 @@ public class BackpropagationTrainer implements Trainer, Serializable {
         }
         
 
+        if (dropout != NOT_SET) {
+            neuralNet.setDropout(dropout);
+        }
         neuralNet.setMode(Mode.TRAIN);
         // set properties to all layers
         for(int i=1; i<neuralNet.getLayers().size(); i++) {
@@ -477,14 +483,11 @@ public class BackpropagationTrainer implements Trainer, Serializable {
             layer.setBatchMode(batchMode);
             layer.setBatchSize(batchSize);
             layer.setOptimizerType(optType);
-            if (!(layer instanceof FlattenLayer)) {
+            if (!(layer instanceof FlattenLayer || layer instanceof DropoutLayer)) {
                 if (optType == OptimizerType.ADADELTA )  addListener((AdaDeltaOptimizer)layer.getOptimizer());
                 if (optType == OptimizerType.ADAM )  addListener((AdamOptimizer)layer.getOptimizer());
             }
                 
-            if (layer instanceof FullyConnectedLayer && dropout !=0) {
-                ((FullyConnectedLayer)layer).setDropout(dropout);
-            }
         }
         
        
@@ -554,6 +557,7 @@ public class BackpropagationTrainer implements Trainer, Serializable {
             totalTrainingLoss = lossFunction.getTotal(); // - da li total error za ceo data set ili samo za mini  batch? lossFunction.getTotalError()
             totalLossChange = totalTrainingLoss - prevTotalLoss; // todo: pamti istoriju ovoga i crtaj funkciju, to je brzina konvergencije na 10, 100, 1000 iteracija paterna - ovo treba meriti. Ovo moze i u loss funkciji
                                   
+            neuralNet.setMode(Mode.INFERENCE); // evaluate without dropout
             // calculateEvaluationMetrics - mora da se napravi za batch
             trainAccuracy = calculateEvaluationMetric(this.trainingSet);  // ovo zameniti sa RMSE za regresiju i gore iznad // ako nije zadat valdiation set nemoj ni da pises?            
 
@@ -561,6 +565,8 @@ public class BackpropagationTrainer implements Trainer, Serializable {
                 valLoss = lossFunction.valueFor(neuralNet, validationSet);// lossFor(validationSet);   // pre je i test loss
                 valAccuracy = calculateEvaluationMetric(validationSet);// da li ovo da radim ovde ili na event. bolje ovde zbog sinhronizacije
             }
+
+            neuralNet.setMode(Mode.TRAIN);
 
             epochTime = endEpoch - startEpoch;
             // todo: validation error change!!! or validation  stall - decrease learning rate - create a bunch of listeners/rules that can influence training
@@ -1576,14 +1582,19 @@ public class BackpropagationTrainer implements Trainer, Serializable {
      * training, that share of the layer's outputs is set to 0 at random,
      * which reduces overfitting.
      *
-     * @implNote A value of 0 is not passed to the layers, so it does not
-     * turn off dropout set by an earlier training. See also the dropout
-     * scaling note in {@link deepnetts.net.layers.FullyConnectedLayer}.
+     * <p>When training starts, a {@link DropoutLayer} is added after each of
+     * these layers. If the network already has dropout layers, only their rate
+     * is changed. A value of 0 turns dropout off.
      *
      * @param dropout the share of outputs to drop, such as 0.2
      * @return this trainer
+     * @throws IllegalArgumentException if {@code dropout} is less than 0, or
+     *         is 1 or more
      */
     public BackpropagationTrainer setDropout(float dropout) {
+        if (!(dropout >= 0 && dropout < 1)) {
+            throw new IllegalArgumentException("Dropout must be at least 0 and less than 1 : " + dropout);
+        }
         this.dropout = dropout;
         return this;
     }
@@ -1594,7 +1605,7 @@ public class BackpropagationTrainer implements Trainer, Serializable {
      * @return the dropout rate, or 0 for none
      */
     public float getDropout() {
-        return dropout;
+        return dropout == NOT_SET ? 0 : dropout;
     }
 
     /**

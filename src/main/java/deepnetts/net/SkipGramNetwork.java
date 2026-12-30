@@ -138,6 +138,23 @@ public class SkipGramNetwork extends NeuralNetwork<BackpropagationTrainer>{
 
 
         /**
+         * Adds a dropout layer, which in training sets each output of the
+         * layer before it to 0 with the given probability. This reduces
+         * overfitting.
+         *
+         * @param rate the probability of dropping an output, such as 0.2
+         * @return this builder
+         * @throws IllegalArgumentException if {@code rate} is less than 0, or
+         *         is 1 or more
+         */
+        public SkipGramNetwork.Builder addDropoutLayer(float rate) {
+            DropoutLayer layer = new DropoutLayer(rate);
+            this.network.addLayer(layer);
+            return this;
+        }
+
+
+        /**
          * Adds the output layer. It must be the last layer.
          *
          * @param width the vocabulary size
