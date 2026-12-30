@@ -4,6 +4,7 @@ import deepnetts.core.DeepNetts;
 import deepnetts.eval.Evaluators;
 import deepnetts.net.layers.AbstractLayer;
 import deepnetts.net.layers.ConvolutionalLayer;
+import deepnetts.net.layers.DropoutLayer;
 import deepnetts.net.layers.FullyConnectedLayer;
 import deepnetts.net.layers.InputLayer;
 import deepnetts.net.layers.OutputLayer;
@@ -318,6 +319,46 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
      */
     public void applyWeightChanges() {
         layers.forEach((layer) -> layer.applyWeightChanges()); // this can be parellelized since all layers are allraedy calculated - each layer cann apply changes in its own thread
+    }
+
+    /**
+     * Sets the rate of all dropout layers. If this network has none and the
+     * rate is not 0, adds one after each fully connected layer first. The
+     * trainer calls this method.
+     *
+     * @param rate the probability of dropping an output, or 0 for no dropout
+     * @see deepnetts.net.train.BackpropagationTrainer#setDropout(float)
+     */
+    public void setDropout(float rate) {
+        boolean hasDropout = layers.stream().anyMatch(layer -> layer instanceof DropoutLayer);
+        if (!hasDropout && rate > 0) {
+            for (int i = layers.size() - 2; i > 0; i--) { // from the end, because adding moves the layers after it
+                if (layers.get(i) instanceof FullyConnectedLayer) {
+                    addDropoutAfter(i, rate);
+                }
+            }
+        }
+
+        for (AbstractLayer layer : layers) {
+            if (layer instanceof DropoutLayer) {
+                ((DropoutLayer) layer).setDropout(rate);
+            }
+        }
+    }
+
+    private void addDropoutAfter(int i, float rate) {
+        AbstractLayer layer = layers.get(i);
+        AbstractLayer nextLayer = layer.getNextLayer();
+
+        DropoutLayer dropoutLayer = new DropoutLayer(rate);
+        dropoutLayer.setNetworkType(layer.getNetworkType());
+        dropoutLayer.setPrevLayer(layer);
+        dropoutLayer.setNextlayer(nextLayer);
+        layer.setNextlayer(dropoutLayer);
+        nextLayer.setPrevLayer(dropoutLayer);
+
+        dropoutLayer.init();
+        layers.add(i + 1, dropoutLayer);
     }
 
     /**
@@ -641,7 +682,7 @@ public class NeuralNetwork<T extends Trainer> implements TrainerProvider<T>, Ser
         long largestLayer = 0;
         boolean convolutional = false;
         for (AbstractLayer layer : layers) {
-            if (layer instanceof FullyConnectedLayer) {
+            if (layer instanceof FullyConnectedLayer && !(layer instanceof DropoutLayer)) {
                 largestLayer = Math.max(largestLayer, layer.getWeights().numElements());
             } else if (layer instanceof ConvolutionalLayer) {
                 largestLayer = Math.max(largestLayer, (long) layer.getWeights().numElements() * layer.getWidth() * layer.getHeight());

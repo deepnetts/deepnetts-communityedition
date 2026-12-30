@@ -3,6 +3,7 @@ package deepnetts.net;
 import deepnetts.core.DeepNetts;
 import deepnetts.net.layers.AbstractLayer;
 import deepnetts.net.layers.activation.ActivationType;
+import deepnetts.net.layers.DropoutLayer;
 import deepnetts.net.layers.FullyConnectedLayer;
 import deepnetts.net.layers.InputLayer;
 import deepnetts.net.layers.OutputLayer;
@@ -286,6 +287,22 @@ public final class FeedForwardNetwork extends NeuralNetwork<BackpropagationTrain
                 FullyConnectedLayer layer = new FullyConnectedLayer(width, activationType);
                 network.addLayer(layer);
             }
+            return this;
+        }
+
+        /**
+         * Adds a dropout layer, which in training sets each output of the
+         * layer before it to 0 with the given probability. This reduces
+         * overfitting.
+         *
+         * @param rate the probability of dropping an output, such as 0.2
+         * @return this builder
+         * @throws IllegalArgumentException if {@code rate} is less than 0, or
+         *         is 1 or more
+         */
+        public Builder addDropoutLayer(float rate) {
+            DropoutLayer layer = new DropoutLayer(rate);
+            network.addLayer(layer);
             return this;
         }
 

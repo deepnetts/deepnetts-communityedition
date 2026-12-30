@@ -4,6 +4,7 @@ import deepnetts.core.DeepNetts;
 import deepnetts.net.layers.AbstractLayer;
 import deepnetts.net.layers.activation.ActivationType;
 import deepnetts.net.layers.ConvolutionalLayer;
+import deepnetts.net.layers.DropoutLayer;
 import deepnetts.net.layers.Filter;
 import deepnetts.net.layers.Filters;
 import deepnetts.net.layers.FlattenLayer;
@@ -440,6 +441,22 @@ public class ConvolutionalNetwork extends NeuralNetwork<BackpropagationTrainer> 
         public Builder addMaxPoolingLayer(Filter filter) {
             MaxPoolingLayer poolingLayer = new MaxPoolingLayer(filter);
             neuralNet.addLayer(poolingLayer);
+            return this;
+        }
+
+        /**
+         * Adds a dropout layer, which in training sets each output of the
+         * layer before it to 0 with the given probability. This reduces
+         * overfitting.
+         *
+         * @param rate the probability of dropping an output, such as 0.2
+         * @return this builder
+         * @throws IllegalArgumentException if {@code rate} is less than 0, or
+         *         is 1 or more
+         */
+        public Builder addDropoutLayer(float rate) {
+            DropoutLayer layer = new DropoutLayer(rate);
+            neuralNet.addLayer(layer);
             return this;
         }
 

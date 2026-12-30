@@ -29,6 +29,7 @@ import deepnetts.net.Mode;
 import deepnetts.net.NetworkType;
 import deepnetts.net.NeuralNetwork;
 import deepnetts.net.layers.ConvolutionalLayer;
+import deepnetts.net.layers.DropoutLayer;
 import deepnetts.net.layers.FullyConnectedLayer;
 import deepnetts.net.layers.InputLayer;
 import deepnetts.net.layers.LayerType;
@@ -92,9 +93,12 @@ public class FileIO {
      * @throws IOException if the file can't be written
      */
     public static void writeToFile(NeuralNetwork neuralNet, String fileName) throws IOException {
+        Mode previousMode = neuralNet.getMode();
         neuralNet.setMode(Mode.INFERENCE);
         try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(fileName))) {
             oos.writeObject(neuralNet);
+        } finally {
+            neuralNet.setMode(previousMode); // training continues in the mode it was in
         }
     }
 
@@ -208,6 +212,9 @@ public class FileIO {
         layers.add(inputLayerJson);
 
         for(AbstractLayer layer : nnet.getLayers()){
+            if (layer instanceof DropoutLayer) {
+                continue; // dropout is used only in training
+            }
             if (layer instanceof ConvolutionalLayer) {
                 ConvolutionalLayer convLayer = (ConvolutionalLayer)layer;
                 Map<String, Object> convLayerJson = new LinkedHashMap<>();
